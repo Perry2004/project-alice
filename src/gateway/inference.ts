@@ -1,6 +1,13 @@
+import { STATUS_CODES } from 'node:http';
 import type { config } from '../config.ts';
 export const api = 'http://inference.alice/v1';
-export const denied = () => new Response('Forbidden', { status: 403 });
+export const denied = () =>
+	new Response('Forbidden', { status: 403, statusText: STATUS_CODES[403] });
+const unavailable = () =>
+	new Response('Inference unavailable', {
+		status: 502,
+		statusText: STATUS_CODES[502],
+	});
 // Forward public Responses events (including reasoning). Never relay upstream headers or errors.
 function publicEvents(key: string) {
 	let pending = '';
@@ -119,7 +126,7 @@ export function proxy({
 				!response.headers.get('content-type')?.includes('text/event-stream')
 			) {
 				await response.body?.cancel();
-				return new Response('Inference unavailable', { status: 502 });
+				return unavailable();
 			}
 			return new Response(
 				response.body
@@ -129,7 +136,7 @@ export function proxy({
 				{ headers: { 'content-type': 'text/event-stream' } },
 			);
 		} catch {
-			return new Response('Inference unavailable', { status: 502 });
+			return unavailable();
 		}
 	};
 }

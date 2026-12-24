@@ -1,3 +1,4 @@
+import { STATUS_CODES } from 'node:http';
 import type { VMOptions } from '@earendil-works/gondolin';
 import type { RenderedPage } from '../world/schema.ts';
 import { api, denied } from './inference.ts';
@@ -44,6 +45,7 @@ export function gateway(
 					if (!page) throw unreachable();
 					return new Response(page.body, {
 						status: page.status,
+						statusText: STATUS_CODES[page.status],
 						headers: {
 							date: town.now().toUTCString(),
 							'content-type': page.contentType,
@@ -56,7 +58,10 @@ export function gateway(
 							true
 					)
 						throw error;
-					return new Response('Unavailable', { status: 503 });
+					return new Response('Unavailable', {
+						status: 503,
+						statusText: STATUS_CODES[503],
+					});
 				}
 			},
 		},
