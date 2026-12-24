@@ -41,6 +41,7 @@ pnpm viewer
 - `--world <name|path>`: Bare name resolves to `worlds/<name>/world.yaml` (auto-selected when only one world exists).
 - `--bundle <name|path>` (`start`): Bare name resolves to `.alice/bundles/<name>.bundle.yaml`.
 - `--out <path>` (`enrich`): Override output bundle path.
-- `--prompt <text>` / `--prompt-file <path>` / `ALICE_PROMPT`: Prompt for `start`.
+- `--prompt <text>` / `--prompt-file <path>` / `ALICE_PROMPT`: Prompt for `start` (omit in a TTY, or pass `-i` / `--interactive`, to attach live to Pi's TUI).
 - `--thinking <level>` / `ALICE_THINKING`: `off`, `minimal`, `low` (default), `medium`, `high`, `xhigh`, or `max` (applies to inference, enrichment, and rendering).
-- `ALICE_MODEL`, `ALICE_WORLD_MODEL`, `ALICE_ENRICH_MODEL` (falls back to `ALICE_WORLD_MODEL`): Model IDs prefixes.
+- `ALICE_BASE_URL`, `ALICE_API_KEY`: HTTPS OpenAI Responses API base URL and API key (can be set in `.env` or the shell).
+- `ALICE_MODEL`, `ALICE_WORLD_MODEL`, `ALICE_ENRICH_MODEL` (falls back to `ALICE_WORLD_MODEL`): Model IDs.

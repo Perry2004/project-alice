@@ -11,7 +11,11 @@ function randomInt(min: number, max: number): number {
 }
 
 export function createWorld(
-	settings: ProxySettings & { worldModel: string; thinking: ThinkingLevel },
+	settings: ProxySettings & {
+		worldModel: string;
+		thinking: ThinkingLevel;
+		interactive?: boolean;
+	},
 	bundle: WorldBundle,
 	bundlePath: string,
 	runId: string,
@@ -76,12 +80,14 @@ export function createWorld(
 				})
 				.finally(() => {
 					pending.delete(href);
-					console.error(
-						'Rendered',
-						href,
-						`${Math.round(performance.now() - start)}ms host,`,
-						`${clock.now().getTime() - before.getTime()}ms simulated`,
-					);
+					if (!settings.interactive) {
+						console.error(
+							'Rendered',
+							href,
+							`${Math.round(performance.now() - start)}ms host,`,
+							`${clock.now().getTime() - before.getTime()}ms simulated`,
+						);
+					}
 				});
 			pending.set(href, work);
 		}

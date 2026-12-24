@@ -1,5 +1,4 @@
-import { readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { existsSync, readFileSync } from 'node:fs';
 import { createOpenAI } from '@ai-sdk/openai';
 import {
 	defaultBundlePath,
@@ -7,8 +6,8 @@ import {
 	resolveWorldLocation,
 } from './world/bundle.ts';
 
-const read = (path: string) => readFileSync(path, 'utf8');
-const validModelId = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+const validModelId =
+	/^(?=.{1,128}$)[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/;
 
 export const THINKING_LEVELS = [
 	'off',
@@ -35,7 +34,8 @@ export interface StartConfig extends ProxySettings {
 	thinking: ThinkingLevel;
 	bundlePath: string;
 	worldPath: string;
-	prompt: string;
+	interactive: boolean;
+	prompt?: string;
 }
 
 export interface EnrichConfig extends ProxySettings {
@@ -48,39 +48,47 @@ export interface EnrichConfig extends ProxySettings {
 
 export type CliConfig = StartConfig | EnrichConfig;
 
+function loadEnv(): void {
+	if (existsSync('.env')) {
+		process.loadEnvFile('.env');
+	}
+}
+
 function readProxySettings(): ProxySettings {
-	try {
-		const dir = `${homedir()}/.pi/agent/`;
-		const provider = JSON.parse(read(`${dir}models.json`)).providers[
-			'llm-proxy'
-		];
-		const baseUrl = String(provider.baseUrl).replace(/\/$/, '');
-		const endpoint = new URL(`${baseUrl}/responses`);
-		const key = JSON.parse(read(`${dir}auth.json`))['llm-proxy'].key;
-		if (
-			endpoint.protocol !== 'https:' ||
-			endpoint.username ||
-			endpoint.password ||
-			provider.api !== 'openai-responses' ||
-			typeof key !== 'string' ||
-			!key ||
-			key.startsWith('!')
-		) {
-			throw Error('Expected llm-proxy with HTTPS Responses and API key');
-		}
-		return { baseUrl, endpoint, key };
-	} catch {
+	loadEnv();
+	const { ALICE_BASE_URL, ALICE_API_KEY } = process.env;
+	const rawBaseUrl = ALICE_BASE_URL?.trim();
+	const key = ALICE_API_KEY?.trim();
+	if (!rawBaseUrl) {
 		throw Error(
-			'Configure llm-proxy with an HTTPS openai-responses baseUrl in ~/.pi/agent/models.json and an API key in ~/.pi/agent/auth.json.',
+			'Set ALICE_BASE_URL to an HTTPS OpenAI Responses API base URL.',
 		);
 	}
+	if (!key) {
+		throw Error('Set ALICE_API_KEY to your inference API key.');
+	}
+	const baseUrl = rawBaseUrl.replace(/\/$/, '');
+	let endpoint: URL;
+	try {
+		endpoint = new URL(`${baseUrl}/responses`);
+	} catch {
+		throw Error('Invalid ALICE_BASE_URL.');
+	}
+	if (
+		endpoint.protocol !== 'https:' ||
+		endpoint.username ||
+		endpoint.password
+	) {
+		throw Error(
+			'ALICE_BASE_URL must be an HTTPS URL without embedded credentials.',
+		);
+	}
+	return { baseUrl, endpoint, key };
 }
 
 function requireModel(value: string | undefined, envName: string): string {
 	if (!value || !validModelId.test(value)) {
-		throw Error(
-			`Set ${envName} to a valid model ID without provider prefixes.`,
-		);
+		throw Error(`Set ${envName} to a valid model ID.`);
 	}
 	return value;
 }
@@ -96,12 +104,18 @@ function parseThinking(raw: string | undefined): ThinkingLevel {
 	);
 }
 
+const BOOLEAN_FLAGS = new Set(['interactive']);
+
 function parseFlags(args: string[]): Map<string, string> {
 	const flags = new Map<string, string>();
 	for (let i = 0; i < args.length; i++) {
 		const arg = args[i];
 		if (!arg) continue;
 		if (arg === '--') continue;
+		if (arg === '-i') {
+			flags.set('interactive', 'true');
+			continue;
+		}
 		if (!arg.startsWith('--')) {
 			throw Error(`Unexpected argument: ${arg}`);
 		}
@@ -109,11 +123,16 @@ function parseFlags(args: string[]): Map<string, string> {
 		if (eq !== -1) {
 			flags.set(arg.slice(2, eq), arg.slice(eq + 1));
 		} else {
+			const name = arg.slice(2);
+			if (BOOLEAN_FLAGS.has(name)) {
+				flags.set(name, 'true');
+				continue;
+			}
 			const next = args[i + 1];
 			if (next === undefined || next.startsWith('--')) {
 				throw Error(`Missing value for flag ${arg}`);
 			}
-			flags.set(arg.slice(2), next);
+			flags.set(name, next);
 			i++;
 		}
 	}
@@ -138,8 +157,8 @@ export function openaiProviderOptions(thinking: ThinkingLevel) {
 
 // Preserved signature for gateway/inference.ts compatibility.
 export function config() {
-	const { ALICE_MODEL, ALICE_WORLD_MODEL, ALICE_THINKING } = process.env;
 	const proxy = readProxySettings();
+	const { ALICE_MODEL, ALICE_WORLD_MODEL, ALICE_THINKING } = process.env;
 	const model = requireModel(ALICE_MODEL, 'ALICE_MODEL');
 	const worldModel = requireModel(ALICE_WORLD_MODEL, 'ALICE_WORLD_MODEL');
 	const thinking = parseThinking(ALICE_THINKING);
@@ -147,6 +166,7 @@ export function config() {
 }
 
 export function parseCli(argv = process.argv.slice(2)): CliConfig {
+	const proxy = readProxySettings();
 	const {
 		ALICE_ENRICH_MODEL,
 		ALICE_MODEL,
@@ -158,7 +178,6 @@ export function parseCli(argv = process.argv.slice(2)): CliConfig {
 	const isEnrich = first === 'enrich';
 	const rest = first === 'enrich' || first === 'start' ? argv.slice(1) : argv;
 	const flags = parseFlags(rest);
-	const proxy = readProxySettings();
 	const thinking = parseThinking(flags.get('thinking') ?? ALICE_THINKING);
 
 	if (isEnrich) {
@@ -194,10 +213,18 @@ export function parseCli(argv = process.argv.slice(2)): CliConfig {
 	if (!prompt) {
 		prompt = ALICE_PROMPT;
 	}
-	prompt = prompt?.trim();
-	if (!prompt) {
+	prompt = prompt?.trim() || undefined;
+
+	const isTty = Boolean(process.stdin.isTTY && process.stdout.isTTY);
+	const explicitInteractive = flags.has('interactive');
+	const interactive = explicitInteractive || (!prompt && isTty);
+
+	if (interactive && !isTty) {
+		throw Error('Interactive PTY mode requires a TTY stdin and stdout.');
+	}
+	if (!interactive && !prompt) {
 		throw Error(
-			'Missing prompt. Provide --prompt "...", --prompt-file <path>, or set ALICE_PROMPT.',
+			'Missing prompt. Provide --prompt "...", --prompt-file <path>, set ALICE_PROMPT, or run interactively in a TTY.',
 		);
 	}
 
@@ -209,6 +236,7 @@ export function parseCli(argv = process.argv.slice(2)): CliConfig {
 		thinking,
 		bundlePath,
 		worldPath,
+		interactive,
 		prompt,
 	};
 }
