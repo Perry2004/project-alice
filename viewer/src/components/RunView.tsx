@@ -11,9 +11,9 @@ import {
 	FileCode,
 	Globe,
 	Layers,
-	MessageSquare,
 	Sparkles,
 	Terminal,
+	User,
 	Wrench,
 	ZoomIn,
 } from 'lucide-react';
@@ -531,6 +531,18 @@ export function RunView({ trace, onOpenBundle }: RunViewProps) {
 	const [expandAll, setExpandAll] = useState<boolean | null>(null);
 	const [zoomImage, setZoomImage] = useState<ImageAttachment | null>(null);
 
+	const visibleTimeline = trace.timeline.filter((item) => {
+		if (item.kind === 'user') return true;
+		const visibleBlocks = item.turn.blocks.filter((b) => {
+			if (b.type === 'thinking' && !showThinking) return false;
+			if (b.type === 'tool' && !showTools) return false;
+			return true;
+		});
+		const failed =
+			item.turn.stopReason === 'error' || item.turn.stopReason === 'aborted';
+		return visibleBlocks.length > 0 || failed;
+	});
+
 	return (
 		<ScrollArea className="h-full">
 			<div className="max-w-4xl mx-auto px-6 py-8 space-y-6">
@@ -630,27 +642,6 @@ export function RunView({ trace, onOpenBundle }: RunViewProps) {
 							</div>
 						</CardContent>
 					</Card>
-
-					{/* Prompt Card */}
-					{trace.prompt && (
-						<Card>
-							<CardHeader>
-								<CardTitle className="flex items-center gap-2 text-sm">
-									<MessageSquare className="size-4 text-muted-foreground" />
-									Prompt
-								</CardTitle>
-							</CardHeader>
-							<CardContent>
-								<p className="text-sm leading-relaxed whitespace-pre-wrap">
-									{trace.prompt}
-								</p>
-								<ImageThumbnails
-									images={trace.promptImages}
-									onZoom={setZoomImage}
-								/>
-							</CardContent>
-						</Card>
-					)}
 				</div>
 
 				{/* Tabs: Trace | World Pages */}
@@ -673,7 +664,41 @@ export function RunView({ trace, onOpenBundle }: RunViewProps) {
 					</TabsList>
 
 					<TabsContent value="trace" className="space-y-6">
-						{trace.turns.map((turn, turnIdx) => {
+						{visibleTimeline.map((item, itemIdx) => {
+							if (item.kind === 'user') {
+								const { message } = item;
+								return (
+									<section key={message.id} className="space-y-3">
+										{itemIdx > 0 && <Separator className="mb-6" />}
+										<div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
+											<div className="flex items-center gap-2">
+												<User className="size-3.5 text-foreground" />
+												<span className="font-semibold text-foreground">
+													User {message.index}
+												</span>
+												{message.timestamp && (
+													<span>{formatTimeOnly(message.timestamp)}</span>
+												)}
+											</div>
+										</div>
+										<Card className="border-primary/20 bg-muted/40">
+											<CardContent className="space-y-3">
+												{message.text && (
+													<p className="text-sm leading-relaxed whitespace-pre-wrap">
+														{message.text}
+													</p>
+												)}
+												<ImageThumbnails
+													images={message.images}
+													onZoom={setZoomImage}
+												/>
+											</CardContent>
+										</Card>
+									</section>
+								);
+							}
+
+							const { turn } = item;
 							const visibleBlocks = turn.blocks.filter((b) => {
 								if (b.type === 'thinking' && !showThinking) return false;
 								if (b.type === 'tool' && !showTools) return false;
@@ -682,11 +707,10 @@ export function RunView({ trace, onOpenBundle }: RunViewProps) {
 
 							const failed =
 								turn.stopReason === 'error' || turn.stopReason === 'aborted';
-							if (visibleBlocks.length === 0 && !failed) return null;
 
 							return (
 								<section key={turn.id} className="space-y-3">
-									{turnIdx > 0 && <Separator className="mb-6" />}
+									{itemIdx > 0 && <Separator className="mb-6" />}
 									<div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
 										<div className="flex items-center gap-2">
 											<span className="font-semibold text-foreground">

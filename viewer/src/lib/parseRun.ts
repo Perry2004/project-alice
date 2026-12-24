@@ -9,8 +9,10 @@ import type {
 	ToolBlock,
 	ToolOutputKind,
 	ToolResultParsed,
+	TraceEvent,
 	Turn,
 	TurnBlock,
+	UserMessage,
 } from './types.ts';
 
 interface RawEntry {
@@ -349,6 +351,7 @@ export function parseRunTrace(input: {
 	let thinkingLevel = 'off';
 	let prompt = '';
 	let promptImages: ImageAttachment[] = [];
+	let capturedFirstPrompt = false;
 	let systemPreamble: string | null = null;
 	let firstTs: number | null = null;
 	let lastTs: number | null = null;
@@ -392,7 +395,8 @@ export function parseRunTrace(input: {
 			const msg = entry.message;
 			if (msg.role === 'system' && msg.sections?.preamble) {
 				systemPreamble = msg.sections.preamble;
-			} else if (msg.role === 'user' && !prompt) {
+			} else if (msg.role === 'user' && !capturedFirstPrompt) {
+				capturedFirstPrompt = true;
 				prompt = extractTextFromContent(msg.content);
 				promptImages = extractImagesFromContent(msg.content);
 			} else if (msg.role === 'toolResult' && msg.toolCallId) {
@@ -408,8 +412,10 @@ export function parseRunTrace(input: {
 		}
 	}
 
-	// Second pass: construct chronological assistant turns with paired tool results
+	// Second pass: construct chronological user messages and assistant turns with paired tool results
 	const turns: Turn[] = [];
+	const timeline: TraceEvent[] = [];
+	let userMessageCount = 0;
 	let totalTokens = 0;
 	let inputTokens = 0;
 	let outputTokens = 0;
@@ -418,7 +424,27 @@ export function parseRunTrace(input: {
 	let toolCallCount = 0;
 
 	for (const entry of entries) {
-		if (entry.type !== 'message' || entry.message?.role !== 'assistant') {
+		if (entry.type !== 'message' || !entry.message) {
+			continue;
+		}
+		if (entry.message.role === 'user') {
+			const text = extractTextFromContent(entry.message.content);
+			const images = extractImagesFromContent(entry.message.content);
+			if (text.trim().length === 0 && images.length === 0) {
+				continue;
+			}
+			userMessageCount += 1;
+			const message: UserMessage = {
+				id: entry.id ?? `user-${userMessageCount}`,
+				index: userMessageCount,
+				timestamp: entry.timestamp ?? null,
+				text,
+				images,
+			};
+			timeline.push({ kind: 'user', message });
+			continue;
+		}
+		if (entry.message.role !== 'assistant') {
 			continue;
 		}
 		const msg = entry.message;
@@ -544,7 +570,7 @@ export function parseRunTrace(input: {
 			});
 		}
 
-		turns.push({
+		const turn: Turn = {
 			id: turnId,
 			index: turnIndex,
 			timestamp: entry.timestamp ?? null,
@@ -556,7 +582,9 @@ export function parseRunTrace(input: {
 				typeof msg.errorMessage === 'string' ? msg.errorMessage : null,
 			usage,
 			blocks,
-		});
+		};
+		turns.push(turn);
+		timeline.push({ kind: 'assistant', turn });
 	}
 
 	return {
@@ -577,6 +605,7 @@ export function parseRunTrace(input: {
 		promptImages,
 		systemPreamble,
 		turns,
+		timeline,
 		totalTokens,
 		inputTokens,
 		outputTokens,

@@ -113,6 +113,17 @@ export interface ImageBlock {
 export type TurnBlock =
 	ThinkingBlock | ToolBlock | AssistantTextBlock | ImageBlock;
 
+export interface UserMessage {
+	id: string;
+	index: number;
+	timestamp: string | null;
+	text: string;
+	images: ImageAttachment[];
+}
+
+export type TraceEvent =
+	{ kind: 'user'; message: UserMessage } | { kind: 'assistant'; turn: Turn };
+
 export interface Turn {
 	id: string;
 	index: number;
@@ -156,6 +167,7 @@ export interface RunTrace {
 	promptImages: ImageAttachment[];
 	systemPreamble: string | null;
 	turns: Turn[];
+	timeline: TraceEvent[];
 	totalTokens: number;
 	inputTokens: number;
 	outputTokens: number;
