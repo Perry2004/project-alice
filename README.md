@@ -15,7 +15,7 @@ worlds/<name>/world.yaml ── pnpm enrich ──▶ .alice/bundles/<name>.bund
                                                           │
 Pi (vm/) ── mocked requests ──▶ gateway/ ──▶ world/ ──▶ .alice/runs/<run>.world.json
     │
-    └── http://inference.alice/v1/responses (proxied inference only)
+    └── http://llm.home.arpa:8080/v1 (proxied inference, customizable)
 ```
 
 ## Usage

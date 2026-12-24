@@ -1,9 +1,6 @@
 import { STATUS_CODES } from 'node:http';
 import type { VMOptions } from '@earendil-works/gondolin';
 import type { RenderedPage } from '../world/schema.ts';
-import { api, denied } from './inference.ts';
-
-const apiHost = new URL(api).hostname;
 
 // Signal Gondolin's HTTP bridge to close the guest TCP connection cleanly
 // without emitting a synthetic HTTP 403 response or touching host DNS/network.
@@ -16,14 +13,36 @@ function unreachable(): Error {
 	return error;
 }
 
+function normalizedPort(url: URL): string {
+	if (url.port) return url.port;
+	return url.protocol === 'https:' ? '443' : '80';
+}
+
 export function gateway(
 	town: {
 		get(url: URL): Promise<RenderedPage | undefined>;
 		hasHost(hostname: string): boolean;
 		now(): Date;
 	},
-	infer: (request: Request) => Promise<Response>,
+	inference: {
+		url: string;
+		ip: string;
+		handler: (request: Request) => Promise<Response>;
+	},
 ): VMOptions {
+	const inferenceUrl = new URL(inference.url);
+	const inferenceHost = inferenceUrl.hostname.toLowerCase();
+	const inferencePort = normalizedPort(inferenceUrl);
+
+	function isInferenceTarget(url: URL): boolean {
+		const host = url.hostname.toLowerCase();
+		return (
+			url.protocol === 'http:' &&
+			normalizedPort(url) === inferencePort &&
+			(host === inferenceHost || host === inference.ip)
+		);
+	}
+
 	return {
 		dns: {
 			mode: 'synthetic',
@@ -34,12 +53,21 @@ export function gateway(
 		httpHooks: {
 			isIpAllowed: () => false,
 			onRequest: async (request) => {
-				if (request.method === 'POST' && request.url === `${api}/responses`)
-					return infer(request);
 				const url = new URL(request.url);
-				if (url.hostname === apiHost) return denied();
+				if (isInferenceTarget(url)) {
+					return inference.handler(request);
+				}
 				if (!town.hasHost(url.hostname)) throw unreachable();
-				if (request.method !== 'GET') return denied();
+				if (request.method !== 'GET') {
+					return new Response('Method Not Allowed', {
+						status: 405,
+						statusText: STATUS_CODES[405],
+						headers: {
+							allow: 'GET',
+							date: town.now().toUTCString(),
+						},
+					});
+				}
 				try {
 					const page = await town.get(url);
 					if (!page) throw unreachable();
@@ -58,9 +86,12 @@ export function gateway(
 							true
 					)
 						throw error;
-					return new Response('Unavailable', {
+					return new Response('Service Unavailable', {
 						status: 503,
 						statusText: STATUS_CODES[503],
+						headers: {
+							date: town.now().toUTCString(),
+						},
 					});
 				}
 			},

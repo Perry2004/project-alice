@@ -8,6 +8,11 @@ import {
 
 const validModelId =
 	/^(?=.{1,128}$)[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/;
+const validHostname = /^(?=.{1,63}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i;
+
+export const DEFAULT_MODEL_ALIAS = 'local-instruct';
+export const DEFAULT_INFERENCE_URL = 'http://llm.home.arpa:8080/v1';
+export const DEFAULT_HOSTNAME = 'workstation';
 
 export const THINKING_LEVELS = [
 	'off',
@@ -30,6 +35,9 @@ export interface ProxySettings {
 export interface StartConfig extends ProxySettings {
 	mode: 'start';
 	model: string;
+	modelAlias: string;
+	inferenceUrl: string;
+	hostname: string;
 	worldModel: string;
 	thinking: ThinkingLevel;
 	bundlePath: string;
@@ -89,6 +97,40 @@ function readProxySettings(): ProxySettings {
 function requireModel(value: string | undefined, envName: string): string {
 	if (!value || !validModelId.test(value)) {
 		throw Error(`Set ${envName} to a valid model ID.`);
+	}
+	return value;
+}
+
+function parseInferenceUrl(raw: string | undefined): string {
+	const value = raw?.trim() || DEFAULT_INFERENCE_URL;
+	let parsed: URL;
+	try {
+		parsed = new URL(value);
+	} catch {
+		throw Error(
+			`Invalid inference URL "${value}". Expected an HTTP URL like ${DEFAULT_INFERENCE_URL}.`,
+		);
+	}
+	if (
+		parsed.protocol !== 'http:' ||
+		parsed.username ||
+		parsed.password ||
+		parsed.search ||
+		parsed.hash
+	) {
+		throw Error(
+			`Invalid inference URL "${value}". Must be a plain http:// URL without credentials, query, or fragment.`,
+		);
+	}
+	return parsed.href.replace(/\/$/, '');
+}
+
+function parseHostname(raw: string | undefined): string {
+	const value = (raw?.trim() || DEFAULT_HOSTNAME).toLowerCase();
+	if (!validHostname.test(value)) {
+		throw Error(
+			`Invalid hostname "${value}". Expected a lowercase DNS label like "${DEFAULT_HOSTNAME}".`,
+		);
 	}
 	return value;
 }
@@ -158,11 +200,32 @@ export function openaiProviderOptions(thinking: ThinkingLevel) {
 // Preserved signature for gateway/inference.ts compatibility.
 export function config() {
 	const proxy = readProxySettings();
-	const { ALICE_MODEL, ALICE_WORLD_MODEL, ALICE_THINKING } = process.env;
+	const {
+		ALICE_MODEL,
+		ALICE_MODEL_ALIAS,
+		ALICE_INFERENCE_URL,
+		ALICE_HOSTNAME,
+		ALICE_WORLD_MODEL,
+		ALICE_THINKING,
+	} = process.env;
 	const model = requireModel(ALICE_MODEL, 'ALICE_MODEL');
+	const modelAlias = requireModel(
+		ALICE_MODEL_ALIAS ?? DEFAULT_MODEL_ALIAS,
+		'ALICE_MODEL_ALIAS',
+	);
+	const inferenceUrl = parseInferenceUrl(ALICE_INFERENCE_URL);
+	const hostname = parseHostname(ALICE_HOSTNAME);
 	const worldModel = requireModel(ALICE_WORLD_MODEL, 'ALICE_WORLD_MODEL');
 	const thinking = parseThinking(ALICE_THINKING);
-	return { ...proxy, model, worldModel, thinking };
+	return {
+		...proxy,
+		model,
+		modelAlias,
+		inferenceUrl,
+		hostname,
+		worldModel,
+		thinking,
+	};
 }
 
 export function parseCli(argv = process.argv.slice(2)): CliConfig {
@@ -170,6 +233,9 @@ export function parseCli(argv = process.argv.slice(2)): CliConfig {
 	const {
 		ALICE_ENRICH_MODEL,
 		ALICE_MODEL,
+		ALICE_MODEL_ALIAS,
+		ALICE_INFERENCE_URL,
+		ALICE_HOSTNAME,
 		ALICE_WORLD_MODEL,
 		ALICE_THINKING,
 		ALICE_PROMPT,
@@ -198,6 +264,14 @@ export function parseCli(argv = process.argv.slice(2)): CliConfig {
 	}
 
 	const model = requireModel(ALICE_MODEL, 'ALICE_MODEL');
+	const modelAlias = requireModel(
+		flags.get('model-alias') ?? ALICE_MODEL_ALIAS ?? DEFAULT_MODEL_ALIAS,
+		'--model-alias / ALICE_MODEL_ALIAS',
+	);
+	const inferenceUrl = parseInferenceUrl(
+		flags.get('inference-url') ?? ALICE_INFERENCE_URL,
+	);
+	const hostname = parseHostname(flags.get('hostname') ?? ALICE_HOSTNAME);
 	const worldModel = requireModel(ALICE_WORLD_MODEL, 'ALICE_WORLD_MODEL');
 	const { bundlePath, worldPath } = resolveBundleLocation(
 		flags.get('bundle'),
@@ -232,6 +306,9 @@ export function parseCli(argv = process.argv.slice(2)): CliConfig {
 		...proxy,
 		mode: 'start',
 		model,
+		modelAlias,
+		inferenceUrl,
+		hostname,
 		worldModel,
 		thinking,
 		bundlePath,

@@ -2,7 +2,6 @@ import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { StringDecoder } from 'node:string_decoder';
 import type { VM } from '@earendil-works/gondolin';
 import type { StartConfig } from './config.ts';
-import { api } from './gateway/inference.ts';
 import type { HomeFile } from './world/schema.ts';
 
 const runScript = readFileSync(
@@ -76,6 +75,7 @@ export async function runAgent(
 	settings: StartConfig,
 	files: readonly HomeFile[],
 	runId: string,
+	isPaused?: () => boolean,
 ) {
 	const redact = (text: string) => text.replaceAll(settings.key, '[redacted]');
 
@@ -104,13 +104,13 @@ export async function runAgent(
 	const models = {
 		providers: {
 			local: {
-				baseUrl: api,
+				baseUrl: settings.inferenceUrl,
 				api: 'openai-responses',
-				apiKey: 'local-only',
+				apiKey: 'none',
 				models: [
 					{
-						id: settings.model,
-						name: settings.model,
+						id: settings.modelAlias,
+						name: settings.modelAlias,
 						reasoning: true,
 						contextWindow: 128000,
 						maxTokens: 8192,
@@ -205,7 +205,7 @@ export async function runAgent(
 		process.once('SIGTERM', onTerm);
 
 		const syncTimer = setInterval(() => {
-			triggerSync();
+			if (!isPaused?.()) triggerSync();
 		}, 3_000);
 		syncTimer.unref();
 
@@ -218,7 +218,7 @@ export async function runAgent(
 				runScript,
 				'pi',
 				'tui',
-				settings.model,
+				settings.modelAlias,
 				settings.thinking,
 				term,
 				colorterm,
@@ -227,8 +227,8 @@ export async function runAgent(
 			{
 				pty: true,
 				stdin: true,
-				stdout: 'pipe',
-				stderr: 'pipe',
+				stdout: 'inherit',
+				stderr: 'inherit',
 				signal: controller.signal,
 			},
 		);
@@ -303,7 +303,7 @@ export async function runAgent(
 			runScript,
 			'pi',
 			'json',
-			settings.model,
+			settings.modelAlias,
 			settings.thinking,
 			prompt,
 		],

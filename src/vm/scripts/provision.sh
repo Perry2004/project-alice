@@ -2,7 +2,7 @@
 set -e
 resize2fs /dev/vda
 sed -i '/community/s/^#//' /etc/apk/repositories
-apk add --no-cache fd ripgrep
+apk add --no-cache fd ripgrep iproute2 bind-tools procps-ng jq file less lsof
 npm install --prefix /opt/pi --ignore-scripts --no-audit --no-fund @earendil-works/pi-coding-agent@1.10.0
 ln -s /opt/pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js /usr/bin/pi
 rm -rf /root/.npm /root/.cache

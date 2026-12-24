@@ -100,6 +100,7 @@ export function createWorld(
 		statePath: store.path,
 		now: () => clock.now(),
 		hasHost: (hostname: string) => hosts.has(hostname.toLowerCase()),
+		listHosts: () => [...hosts],
 		async get(url: URL): Promise<RenderedPage | undefined> {
 			const href = resolveAllowedUrl(url);
 			if (!href) return undefined;

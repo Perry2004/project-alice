@@ -39,8 +39,14 @@ export async function provision(
 		const installer = await VM.create({
 			sandbox: { ...sandbox, qemuIdlePauseMs: 0 },
 			httpHooks: {
-				isRequestAllowed: (r) =>
-					new URL(r.url).origin === 'https://registry.npmjs.org',
+				isRequestAllowed: (r) => {
+					const { protocol, hostname } = new URL(r.url);
+					return (
+						(protocol === 'https:' && hostname === 'registry.npmjs.org') ||
+						((protocol === 'https:' || protocol === 'http:') &&
+							hostname === 'dl-cdn.alpinelinux.org')
+					);
+				},
 			},
 			allowWebSockets: false,
 			memory: '2G',

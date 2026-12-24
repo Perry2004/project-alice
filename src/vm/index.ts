@@ -1,11 +1,78 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { VM as Guest, VMOptions } from '@earendil-works/gondolin';
 import { resolveQemuBinary } from 'qemu-portable';
 import { provision } from './provision.ts';
 import { connectMonitor, type Monitor } from './qmp.ts';
 
-export async function boot(options: VMOptions, root = resolve('.alice/hvf')) {
+function randomUnicastMac(): string {
+	for (;;) {
+		const bytes = randomBytes(6);
+		bytes[0] = ((bytes[0] ?? 0) & 0xfe) | 0x02;
+		const mac = [...bytes]
+			.map((b) => b.toString(16).padStart(2, '0'))
+			.join(':');
+		if (!mac.startsWith('02:00:00:') && !mac.startsWith('52:54:00:')) {
+			return mac;
+		}
+	}
+}
+
+function shellQuote(value: string): string {
+	return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+// Wrap QEMU so the guest's hardware RTC starts at the scenario timestamp
+// before Linux boots and mounts /proc, /sys, and /dev, and strip sandboxfs
+// kernel cmdline tokens when running with vfs: null.
+function createGuestQemuWrapper(
+	dir: string,
+	qemuPath: string,
+	rtcEpochSeconds?: number,
+): string {
+	const wrapperPath = resolve(dir, 'qemu-system-aarch64');
+	const rtcArgs =
+		rtcEpochSeconds !== undefined
+			? `-rtc ${shellQuote(`base=${new Date(rtcEpochSeconds * 1000).toISOString().slice(0, 19)},clock=vm`)} `
+			: '';
+	const script = [
+		'#!/bin/sh',
+		'set -eu',
+		'n=$#',
+		'i=0',
+		'expect_append=0',
+		'while [ "$i" -lt "$n" ]; do',
+		'  arg="$1"',
+		'  shift',
+		'  i=$((i + 1))',
+		'  if [ "$expect_append" -eq 1 ]; then',
+		'    clean=""',
+		'    for tok in $arg; do',
+		'      case "$tok" in',
+		'        sandboxfs.mount=*|sandboxfs.bind=*) continue ;;',
+		'      esac',
+		'      if [ -n "$clean" ]; then clean="$clean $tok"; else clean="$tok"; fi',
+		'    done',
+		'    set -- "$@" "$clean"',
+		'    expect_append=0',
+		'  else',
+		'    set -- "$@" "$arg"',
+		'    if [ "$arg" = "-append" ]; then expect_append=1; fi',
+		'  fi',
+		'done',
+		`exec ${shellQuote(qemuPath)} ${rtcArgs}"$@"`,
+		'',
+	].join('\n');
+	writeFileSync(wrapperPath, script, { encoding: 'utf8', mode: 0o700 });
+	return wrapperPath;
+}
+
+export async function boot(
+	options: VMOptions,
+	rtcEpochSeconds?: number,
+	root = resolve('.alice/hvf'),
+) {
 	if (process.platform !== 'darwin' || process.arch !== 'arm64')
 		throw Error(
 			'ALICE requires Apple Silicon macOS with Hypervisor.framework and native arm64 Node.',
@@ -64,11 +131,22 @@ export async function boot(options: VMOptions, root = resolve('.alice/hvf')) {
 	}
 	try {
 		await provision(sandbox, root, buildId, imageTool.path);
+		const guestQemuPath = createGuestQemuWrapper(
+			dir,
+			qemu.path,
+			rtcEpochSeconds,
+		);
 		// Gondolin 0.14 exposes QMP only with idle pause enabled. Its own timer
 		// is deliberately much longer than the run: only ALICE should resume it.
 		const guest = await VM.create({
 			...options,
-			sandbox: { ...sandbox, qemuIdlePauseMs: 1_000_000_000 },
+			memory: options.memory ?? '2G',
+			sandbox: {
+				...sandbox,
+				netMac: randomUnicastMac(),
+				qemuPath: guestQemuPath,
+				qemuIdlePauseMs: 1_000_000_000,
+			},
 			vfs: null,
 		});
 		vm = guest;

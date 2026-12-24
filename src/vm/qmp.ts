@@ -43,6 +43,10 @@ export class Monitor {
 		return (this.since ?? performance.now()) - this.paused;
 	}
 
+	isPaused() {
+		return this.active > 0 || this.since !== undefined;
+	}
+
 	private enqueue(task: () => Promise<void>) {
 		const next = this.op.then(task).catch(async (err) => {
 			this.failed = true;
