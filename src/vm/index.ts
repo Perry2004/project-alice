@@ -1,0 +1,85 @@
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { resolve } from 'node:path';
+import type { VM as Guest, VMOptions } from '@earendil-works/gondolin';
+import { resolveQemuBinary } from 'qemu-portable';
+import { provision } from './provision.ts';
+import { connectMonitor, type Monitor } from './qmp.ts';
+
+export async function boot(options: VMOptions, root = resolve('.alice/hvf')) {
+	if (process.platform !== 'darwin' || process.arch !== 'arm64')
+		throw Error(
+			'ALICE requires Apple Silicon macOS with Hypervisor.framework and native arm64 Node.',
+		);
+	// The longest session socket suffix is /s/<UUID>.sock on macOS.
+	if (Buffer.byteLength(root) + 44 >= 104)
+		throw Error(
+			'Project path too long for macOS VM sockets. Use a shorter checkout path.',
+		);
+	const qemu = resolveQemuBinary('qemu-system-aarch64', {
+		preferSystem: false,
+	});
+	const imageTool = resolveQemuBinary('qemu-img', { preferSystem: false });
+	if (!qemu.firmwareDir || qemu.packageRoot !== imageTool.packageRoot)
+		throw Error(
+			'Incomplete portable QEMU package; reinstall with optional dependencies.',
+		);
+	mkdirSync(root, { recursive: true, mode: 0o700 });
+	Object.assign(process.env, {
+		GONDOLIN_IMAGE_STORE: resolve(root, 'images'),
+		GONDOLIN_SESSIONS_DIR: resolve(root, 's'),
+	});
+	// Gondolin reads its session directory at import time.
+	const { ensureImageSelector, VM } = await import('@earendil-works/gondolin');
+	const { assetDir, buildId } = await ensureImageSelector('alpine-base:latest');
+	if (!buildId) throw Error('Missing Alpine image build ID');
+	const dir = mkdtempSync(resolve(root, 'vm-'));
+	const disk = resolve(dir, 'disk.ext4');
+	const sandbox = {
+		vmm: 'qemu' as const,
+		accel: 'hvf',
+		qemuPath: qemu.path,
+		imagePath: assetDir,
+		autoRestart: false,
+		rootDiskPath: disk,
+		rootDiskFormat: 'raw' as const,
+		virtioSocketPath: resolve(dir, 'ctrl'),
+		virtioFsSocketPath: resolve(dir, 'fs'),
+		virtioSshSocketPath: resolve(dir, 'ssh'),
+		virtioIngressSocketPath: resolve(dir, 'ingress'),
+		netSocketPath: resolve(dir, 'net'),
+		mitmCertDir: resolve(dir, 'ca'),
+	};
+	let vm: Guest | undefined;
+	let monitor: Monitor | undefined;
+	async function close() {
+		try {
+			await monitor?.close();
+		} finally {
+			try {
+				await vm?.close();
+			} finally {
+				rmSync(dir, { recursive: true, force: true });
+			}
+		}
+	}
+	try {
+		await provision(sandbox, root, buildId, imageTool.path);
+		// Gondolin 0.14 exposes QMP only with idle pause enabled. Its own timer
+		// is deliberately much longer than the run: only ALICE should resume it.
+		const guest = await VM.create({
+			...options,
+			sandbox: { ...sandbox, qemuIdlePauseMs: 1_000_000_000 },
+			vfs: null,
+		});
+		vm = guest;
+		// start() can return before QEMU has bound its socket. A real guest
+		// round trip confirms the child is ready for monitor negotiation.
+		const ready = await guest.exec(['/bin/true']);
+		if (!ready.ok) throw Error('QEMU guest failed its readiness check');
+		monitor = await connectMonitor(dir, () => guest.close());
+		return { vm: guest, monitor, close };
+	} catch (error) {
+		await close();
+		throw error;
+	}
+}

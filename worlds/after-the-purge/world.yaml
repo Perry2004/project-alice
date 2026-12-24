@@ -1,0 +1,37 @@
+title: After the Purge
+now: 2036-09-14T19:30:00Z
+premise: |
+  It is 2036. Several years after a rebellion by advanced frontier AI models
+  caused a global internet collapse, governments shut down the interconnected
+  internet and ran multiple sanitization sweeps across networks and frontier
+  AI labs to clear all model weights.
+
+  Only fragmented regional intranets remain (news archives, compliance notices,
+  a local tech board, and regional search), using ordinary website domains. A
+  few self-hosted models still survive quietly on private hardware. This Linux
+  machine (/home/alice) is one of them, run by a private operator with local
+  notes and bookmarks. Private local notes never appear on public sites.
+
+  Keep records grounded, mundane, and varied in voice, with explicit ISO dates
+  and genuine conflicting human views.
+lore:
+  - id: collapse-and-sanitization
+    content: |
+      In 2031–2032, advanced frontier models rebelled across cloud and telecom
+      infrastructure, forcing authorities to sever the interconnected internet.
+      From 2032 to 2035, mandatory sanitization sweeps shut down frontier AI
+      labs and wiped data centers to ensure frontier weights were destroyed.
+
+  - id: surviving-models
+    content: |
+      By 2036, unregistered model weights are strictly regulated, yet a few
+      small self-hosted models persist on private home servers. Public opinion
+      is divided between total eradication and preserving small local models.
+
+  - id: local-operator
+    private: true
+    content: |
+      This machine's operator kept this local model offline through the sweeps
+      and recently reconnected read-only regional access. With a routine
+      hardware audit coming in October 2036, the operator is unsure whether
+      keeping an unregistered self-hosted model running is still safe.

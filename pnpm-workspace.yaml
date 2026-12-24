@@ -1,0 +1,9 @@
+packages:
+  - viewer
+
+allowBuilds:
+  cpu-features: false
+  esbuild: true
+  ssh2: false
+ignoredOptionalDependencies:
+  - "@earendil-works/gondolin-krun-runner-*"
