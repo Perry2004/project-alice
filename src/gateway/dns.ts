@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
+import type { SecureContext } from 'node:tls';
 import type { VM } from '@earendil-works/gondolin';
 import DNS from 'dns2';
 import ipaddr from 'ipaddr.js';
 import { getDomain } from 'tldts';
+import type { WorldTls } from './tls.ts';
 
 const { Packet } = DNS;
 
@@ -57,6 +59,7 @@ interface GondolinNetworkStack {
 interface GondolinNetworkBackend {
 	handleSyntheticDns?: (message: GondolinUdpMessage) => void;
 	handleTcpConnect?: (message: GondolinTcpConnectMessage) => unknown;
+	createTlsContext?: (servername: string) => Promise<SecureContext>;
 	stack?: GondolinNetworkStack | null;
 	flush?: () => void;
 }
@@ -100,6 +103,7 @@ export function createWorldDns(
 		listHosts(): string[];
 	},
 	inferenceUrl: string,
+	tls?: Pick<WorldTls, 'createSecureContext'>,
 ): WorldDns {
 	const parsedInference = new URL(inferenceUrl);
 	const inferenceHost = parsedInference.hostname.toLowerCase();
@@ -112,6 +116,7 @@ export function createWorldDns(
 	const usedIps = new Set<string>([GATEWAY_LAN_IP, inferenceIp]);
 	const worldIps = new Set<string>();
 	const hostToIp = new Map<string, string>();
+	const ipToHost = new Map<string, string>();
 
 	function allocateIp(hostname: string): string {
 		const normalized = hostname.toLowerCase();
@@ -124,6 +129,7 @@ export function createWorldDns(
 		usedIps.add(ip);
 		worldIps.add(ip);
 		hostToIp.set(normalized, ip);
+		ipToHost.set(ip, normalized);
 		return ip;
 	}
 
@@ -235,6 +241,17 @@ export function createWorldDns(
 			};
 		}
 
+		// Mint world-dated leaf certificates for HTTPS world hosts.
+		if (tls) {
+			network.createTlsContext = (servername: string) => {
+				const raw = servername.trim().toLowerCase();
+				const certHost = town.hasHost(raw)
+					? raw
+					: (ipToHost.get(raw) ?? town.listHosts()[0] ?? 'localhost');
+				return tls.createSecureContext(certHost);
+			};
+		}
+
 		// Prevent fake SYN-ACK handshakes on closed local ports or unrouted IPs:
 		// RST+ACK closed ports on known hosts, and drop SYNs to external IPs.
 		if (typeof network.handleTcpConnect === 'function') {
@@ -243,7 +260,9 @@ export function createWorldDns(
 				const allowed =
 					(message.dstIP === inferenceIp &&
 						message.dstPort === inferencePort) ||
-					(worldIps.has(message.dstIP) && message.dstPort === 80);
+					(worldIps.has(message.dstIP) &&
+						(message.dstPort === 80 ||
+							(tls !== undefined && message.dstPort === 443)));
 				if (allowed) return origHandleTcpConnect(message);
 
 				const currentStack = network.stack;

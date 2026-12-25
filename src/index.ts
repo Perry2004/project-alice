@@ -6,6 +6,7 @@ import { parseCli } from './config.ts';
 import { createWorldDns } from './gateway/dns.ts';
 import { gateway } from './gateway/index.ts';
 import { proxy } from './gateway/inference.ts';
+import { createWorldTls } from './gateway/tls.ts';
 import { boot } from './vm/index.ts';
 import { guestEras, normalizeGuest } from './vm/normalize.ts';
 import { checkBundleStaleness, loadBundle } from './world/bundle.ts';
@@ -30,7 +31,8 @@ if (cli.mode === 'enrich') {
 
 	const { clock } = scene;
 	const eras = guestEras(clock.seconds);
-	const worldDns = createWorldDns(scene, cli.inferenceUrl);
+	const worldTls = await createWorldTls(clock.seconds * 1000);
+	const worldDns = createWorldDns(scene, cli.inferenceUrl, worldTls);
 	const inferenceHandler = proxy({
 		...cli,
 		now: () => scene.now(),
@@ -51,6 +53,7 @@ if (cli.mode === 'enrich') {
 			clockSeconds: clock.seconds,
 			eras,
 			nameservers: worldDns.nameservers,
+			caCertPem: worldTls.caCertPem,
 		});
 		clock.start(monitor);
 		await runAgent(vm, cli, scene.files, runId, () => monitor.isPaused());

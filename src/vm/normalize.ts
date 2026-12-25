@@ -60,11 +60,13 @@ export async function normalizeGuest(
 		clockSeconds,
 		eras,
 		nameservers,
+		caCertPem,
 	}: {
 		hostname: string;
 		clockSeconds: number;
 		eras: GuestEras;
 		nameservers: readonly string[];
+		caCertPem?: string;
 	},
 ): Promise<void> {
 	const date = await vm.exec(['/bin/date', '-u', '-s', `@${clockSeconds}`]);
@@ -83,6 +85,7 @@ export async function normalizeGuest(
 			].join('\n'),
 			MESSAGES_LOG: buildSystemLogs(hostname, clockSeconds),
 			BASHRC_CONTENT,
+			WORLD_CA_CERT: caCertPem ?? '',
 			OS_ERA: formatTouchDate(eras.osInstallSeconds * 1000),
 			PKG_ERA: formatTouchDate(eras.pkgUpdateSeconds * 1000),
 			CFG_ERA: formatTouchDate(eras.configEditSeconds * 1000),

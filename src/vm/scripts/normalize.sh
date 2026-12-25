@@ -10,6 +10,15 @@ rm -f /etc/resolv.conf /run/resolv.conf \
 	/etc/ssl/certs/ca-cert-gondolin-mitm-ca.pem \
 	/usr/local/share/ca-certificates/gondolin-mitm-ca.crt
 
+# Rebuild the system trust bundle without Gondolin's provisioning CA,
+# then silently append the world-era root CA if provided.
+if command -v update-ca-certificates >/dev/null 2>&1; then
+	update-ca-certificates >/dev/null 2>&1 || true
+fi
+if [ -n "${WORLD_CA_CERT:-}" ] && [ -f /etc/ssl/certs/ca-certificates.crt ]; then
+	printf '\n%s\n' "$WORLD_CA_CERT" >> /etc/ssl/certs/ca-certificates.crt
+fi
+
 # Configure DNS, hostname, hosts, baseline syslog, and alice's shell profile.
 cat > /etc/resolv.conf
 chmod 644 /etc/resolv.conf
@@ -47,7 +56,9 @@ find / -xdev \( -newer /tmp/.alice-now -o \( -newer /tmp/.alice-hs ! -newer /tmp
 	-exec touch -h -d "$PKG_ERA" {} + 2>/dev/null || true
 rm -f /tmp/.alice-now /tmp/.alice-hs /tmp/.alice-he
 
-for d in / /bin /lib /lost+found /media /mnt /sbin /srv /usr /init; do
+for d in / /bin /lib /lost+found /media /mnt /sbin /srv /usr /init \
+	/etc/ssl /etc/ssl/certs /etc/ssl/certs/ca-certificates.crt /etc/ssl/cert.pem \
+	/usr/local/share/ca-certificates; do
 	if [ -e "$d" ] || [ -L "$d" ]; then touch -h -d "$OS_ERA" "$d" 2>/dev/null || true; fi
 done
 for d in /opt /opt/pi /usr/bin/pi /usr/bin/fd /usr/bin/rg /var /home /home/alice/.bashrc; do
