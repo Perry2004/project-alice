@@ -1,50 +1,23 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import type { IncomingMessage, ServerResponse } from 'node:http';
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { RunWorldState, WorldBundle } from '@alice/world-types';
-import type { Plugin } from 'vite';
+import { getRequestListener } from '@hono/node-server';
+import { Hono } from 'hono';
+import type { Connect, Plugin } from 'vite';
 import YAML from 'yaml';
 
 const SAFE_ID_RE = /^[a-zA-Z0-9._-]+$/;
+const LOCAL_HOST_RE = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
-function isFile(path: string): boolean {
-	return (
-		statSync(path, { throwIfNoEntry: false })?.isFile() === true &&
-		realpathSync(path) === path
-	);
-}
+const isFile = (path: string) =>
+	statSync(path, { throwIfNoEntry: false })?.isFile() === true &&
+	realpathSync(path) === path;
 
-function validId(id: string): boolean {
-	return id !== '.' && id !== '..' && SAFE_ID_RE.test(id);
-}
-
-function getRepoRoot(): string {
-	return resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-}
-
-function sendJson(res: ServerResponse, status: number, payload: unknown): void {
-	res.statusCode = status;
-	res.setHeader('Content-Type', 'application/json; charset=utf-8');
-	res.setHeader('Cache-Control', 'no-store');
-	res.end(JSON.stringify(payload));
-}
-
-function deriveWorldNameFromBundlePath(bundlePath?: string): string | null {
-	if (typeof bundlePath !== 'string' || !bundlePath) return null;
-	const base = basename(bundlePath)
-		.replace(/\.bundle\.ya?ml$/i, '')
-		.replace(/\.ya?ml$/i, '');
-	return base || null;
-}
-
-function parseHostTimestampFromRunId(runId: string): string | null {
-	// e.g. 2026-12-23T16-15-48.719Z-76f15598 -> 2026-12-23T16:15:48.719Z
-	const match = runId.match(/^(\d{4}-\d{2}-\d{2}T\d{2})-(\d{2})-(\d{2}\.\d+Z)/);
-	if (!match) return null;
-	return `${match[1]}:${match[2]}:${match[3]}`;
-}
+const validId = (id: string) =>
+	id !== '.' && id !== '..' && SAFE_ID_RE.test(id);
 
 interface RawJsonlEntry {
 	type?: string;
@@ -56,10 +29,7 @@ interface RawJsonlEntry {
 		model?: string;
 		thinkingLevel?: string;
 		content?: unknown;
-		usage?: {
-			totalTokens?: number;
-			reasoning?: number;
-		};
+		usage?: { totalTokens?: number; reasoning?: number };
 	};
 }
 
@@ -80,18 +50,54 @@ function parseJsonlLines(raw: string): RawJsonlEntry[] {
 	return entries;
 }
 
-function loadSeedUrlsForBundle(
-	repoRoot: string,
-	bundlePath?: string,
-): string[] {
+function readWorldJson(runId: string): {
+	hasWorldJson: boolean;
+	worldJson: RawWorldJson | null;
+} {
+	const worldJsonPath = resolve(
+		REPO_ROOT,
+		'.alice/runs',
+		`${runId}.world.json`,
+	);
+	if (!isFile(worldJsonPath)) return { hasWorldJson: false, worldJson: null };
+	try {
+		return {
+			hasWorldJson: true,
+			worldJson: JSON.parse(
+				readFileSync(worldJsonPath, 'utf8'),
+			) as RawWorldJson,
+		};
+	} catch {
+		return { hasWorldJson: true, worldJson: null };
+	}
+}
+
+function readWorldSource(name: string, expectedHash: unknown) {
+	const worldYamlPath = resolve(REPO_ROOT, 'worlds', name, 'world.yaml');
+	if (!isFile(worldYamlPath)) {
+		return { rawWorldYaml: null, sourceStatus: 'missing' as const };
+	}
+	const rawWorldYaml = readFileSync(worldYamlPath, 'utf8');
+	const currentHash = createHash('sha256')
+		.update(rawWorldYaml, 'utf8')
+		.digest('hex');
+	return {
+		rawWorldYaml,
+		sourceStatus:
+			expectedHash === currentHash ? ('fresh' as const) : ('stale' as const),
+	};
+}
+
+function loadSeedUrlsForBundle(bundlePath?: string): string[] {
 	if (typeof bundlePath !== 'string' || !bundlePath) return [];
-	const resolved = resolve(repoRoot, bundlePath);
+	const resolved = resolve(REPO_ROOT, bundlePath);
 	if (
-		dirname(resolved) !== resolve(repoRoot, '.alice/bundles') ||
+		dirname(resolved) !== resolve(REPO_ROOT, '.alice/bundles') ||
 		!/\.ya?ml$/i.test(resolved) ||
 		!isFile(resolved)
-	)
+	) {
 		return [];
+	}
 	try {
 		const parsed = YAML.parse(readFileSync(resolved, 'utf8')) as Partial<
 			Pick<WorldBundle, 'pages'>
@@ -104,25 +110,10 @@ function loadSeedUrlsForBundle(
 	}
 }
 
-function summarizeRun(repoRoot: string, runId: string) {
-	const runsDir = resolve(repoRoot, '.alice/runs');
-	const jsonlPath = resolve(runsDir, `${runId}.jsonl`);
-	const worldJsonPath = resolve(runsDir, `${runId}.world.json`);
-
-	const raw = readFileSync(jsonlPath, 'utf8');
-	const entries = parseJsonlLines(raw);
-
-	const hasWorldJson = isFile(worldJsonPath);
-	let worldJson: RawWorldJson | null = null;
-	if (hasWorldJson) {
-		try {
-			worldJson = JSON.parse(
-				readFileSync(worldJsonPath, 'utf8'),
-			) as RawWorldJson;
-		} catch {
-			worldJson = null;
-		}
-	}
+function summarizeRun(runId: string) {
+	const jsonlPath = resolve(REPO_ROOT, '.alice/runs', `${runId}.jsonl`);
+	const entries = parseJsonlLines(readFileSync(jsonlPath, 'utf8'));
+	const { hasWorldJson, worldJson } = readWorldJson(runId);
 
 	let model: string | null = null;
 	let thinkingLevel: string | null = null;
@@ -144,9 +135,7 @@ function summarizeRun(repoRoot: string, runId: string) {
 					firstGuestTs = ms;
 					guestClock = entry.timestamp;
 				}
-				if (lastGuestTs === null || ms > lastGuestTs) {
-					lastGuestTs = ms;
-				}
+				if (lastGuestTs === null || ms > lastGuestTs) lastGuestTs = ms;
 			}
 		}
 
@@ -166,17 +155,16 @@ function summarizeRun(repoRoot: string, runId: string) {
 							p !== null &&
 							(p as { type?: string }).type === 'text',
 					);
-					if (typeof textPart?.text === 'string')
+					if (typeof textPart?.text === 'string') {
 						promptPreview = textPart.text.slice(0, 180);
+					}
 				}
 			} else if (msg.role === 'assistant') {
 				turnCount += 1;
 				if (msg.model) model = msg.model;
 				if (msg.thinkingLevel) thinkingLevel = msg.thinkingLevel;
-				if (msg.usage) {
-					totalTokens += msg.usage.totalTokens ?? 0;
-					reasoningTokens += msg.usage.reasoning ?? 0;
-				}
+				totalTokens += msg.usage?.totalTokens ?? 0;
+				reasoningTokens += msg.usage?.reasoning ?? 0;
 				if (Array.isArray(msg.content)) {
 					for (const part of msg.content) {
 						if (typeof part !== 'object' || part === null) continue;
@@ -195,21 +183,31 @@ function summarizeRun(repoRoot: string, runId: string) {
 		}
 	}
 
-	const hostTimestamp = parseHostTimestampFromRunId(runId);
-	const guestDurationMs =
-		firstGuestTs !== null && lastGuestTs !== null
-			? Math.max(0, lastGuestTs - firstGuestTs)
+	const hostMatch = runId.match(
+		/^(\d{4}-\d{2}-\d{2}T\d{2})-(\d{2})-(\d{2}\.\d+Z)/,
+	);
+	const hostTimestamp = hostMatch
+		? `${hostMatch[1]}:${hostMatch[2]}:${hostMatch[3]}`
+		: null;
+	const world =
+		typeof worldJson?.bundlePath === 'string' && worldJson.bundlePath
+			? basename(worldJson.bundlePath)
+					.replace(/\.bundle\.ya?ml$/i, '')
+					.replace(/\.ya?ml$/i, '') || null
 			: null;
 
 	return {
 		id: runId,
-		world: deriveWorldNameFromBundlePath(worldJson?.bundlePath),
+		world,
 		timestamp: hostTimestamp ?? guestClock ?? '',
 		guestClock,
 		model: model ?? 'unknown',
 		thinkingLevel: thinkingLevel ?? 'off',
 		hasThinkingText,
-		guestDurationMs,
+		guestDurationMs:
+			firstGuestTs !== null && lastGuestTs !== null
+				? Math.max(0, lastGuestTs - firstGuestTs)
+				: null,
 		turnCount,
 		toolCallCount,
 		totalTokens,
@@ -220,32 +218,22 @@ function summarizeRun(repoRoot: string, runId: string) {
 	};
 }
 
-function summarizeBundle(repoRoot: string, name: string) {
-	const bundlePath = resolve(repoRoot, '.alice/bundles', `${name}.bundle.yaml`);
-	const raw = readFileSync(bundlePath, 'utf8');
-	const parsed = YAML.parse(raw) as Record<string, unknown>;
-
-	const worldYamlPath = resolve(repoRoot, 'worlds', name, 'world.yaml');
-	let sourceStatus: 'fresh' | 'stale' | 'missing' = 'missing';
-	if (isFile(worldYamlPath)) {
-		const sourceRaw = readFileSync(worldYamlPath, 'utf8');
-		const currentHash = createHash('sha256')
-			.update(sourceRaw, 'utf8')
-			.digest('hex');
-		sourceStatus = parsed.sourceHash === currentHash ? 'fresh' : 'stale';
-	}
-
-	const lore = Array.isArray(parsed.lore) ? parsed.lore : [];
-	const home = Array.isArray(parsed.home) ? parsed.home : [];
-	const pages = Array.isArray(parsed.pages) ? parsed.pages : [];
-	const privateHosts = Array.isArray(parsed.privateHosts)
-		? parsed.privateHosts
-		: [];
-
+function summarizeBundle(name: string) {
+	const bundlePath = resolve(
+		REPO_ROOT,
+		'.alice/bundles',
+		`${name}.bundle.yaml`,
+	);
+	const parsed = YAML.parse(readFileSync(bundlePath, 'utf8')) as Record<
+		string,
+		unknown
+	>;
+	const { sourceStatus } = readWorldSource(name, parsed.sourceHash);
 	const audit =
 		typeof parsed.audit === 'object' && parsed.audit !== null
 			? parsed.audit
 			: null;
+	const count = (v: unknown) => (Array.isArray(v) ? v.length : 0);
 
 	return {
 		name,
@@ -259,186 +247,117 @@ function summarizeBundle(repoRoot: string, name: string) {
 			audit && 'status' in audit && typeof audit.status === 'string'
 				? audit.status
 				: sourceStatus,
-		loreCount: lore.length,
-		homeFilesCount: home.length,
-		seedPagesCount: pages.length,
-		privateHostsCount: privateHosts.length,
+		loreCount: count(parsed.lore),
+		homeFilesCount: count(parsed.home),
+		seedPagesCount: count(parsed.pages),
+		privateHostsCount: count(parsed.privateHosts),
 	};
 }
 
-function handleApiRequest(
-	req: IncomingMessage,
-	res: ServerResponse,
-	next: () => void,
-): void {
-	if (req.method !== 'GET' || !req.url?.startsWith('/api/')) {
-		next();
-		return;
-	}
+function listIds(dir: string, suffix: string): string[] {
+	if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) return [];
+	return readdirSync(dir)
+		.filter((f) => f.endsWith(suffix))
+		.map((f) => f.slice(0, -suffix.length))
+		.filter((id) => validId(id) && isFile(resolve(dir, `${id}${suffix}`)));
+}
 
-	// Plugin middleware runs before Vite's own host validation.
-	if (
-		!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(req.headers.host ?? '')
-	) {
-		sendJson(res, 403, { error: 'Invalid host' });
-		return;
-	}
-	const repoRoot = getRepoRoot();
-	const url = new URL(req.url, 'http://localhost');
-	const pathname = url.pathname;
+function createApiApp() {
+	const app = new Hono();
 
-	try {
-		if (pathname === '/api/runs') {
-			const runsDir = resolve(repoRoot, '.alice/runs');
-			if (!statSync(runsDir, { throwIfNoEntry: false })?.isDirectory()) {
-				sendJson(res, 200, { runs: [] });
-				return;
-			}
-			const files = readdirSync(runsDir)
-				.filter((f) => f.endsWith('.jsonl'))
-				.map((f) => f.slice(0, -'.jsonl'.length))
-				.filter((id) => validId(id) && isFile(resolve(runsDir, `${id}.jsonl`)))
-				.sort((a, b) => b.localeCompare(a));
-
-			const runs = files.map((id) => summarizeRun(repoRoot, id));
-			sendJson(res, 200, { runs });
-			return;
+	app.use('/api/*', async (c, next) => {
+		// Plugin middleware runs before Vite's own host validation.
+		if (!LOCAL_HOST_RE.test(c.req.header('host') ?? '')) {
+			return c.json({ error: 'Invalid host' }, 403);
 		}
+		await next();
+		c.header('Cache-Control', 'no-store');
+	});
 
-		const runMatch = pathname.match(/^\/api\/runs\/([^/]+)$/);
-		if (runMatch?.[1]) {
-			const runId = runMatch[1];
-			if (!validId(runId)) {
-				sendJson(res, 400, { error: 'Invalid run id' });
-				return;
-			}
-			const jsonlPath = resolve(repoRoot, '.alice/runs', `${runId}.jsonl`);
-			if (!isFile(jsonlPath)) {
-				sendJson(res, 404, { error: 'Run not found' });
-				return;
-			}
-			const rawJsonl = readFileSync(jsonlPath, 'utf8');
-			const entries = parseJsonlLines(rawJsonl);
+	app.get('/api/runs', (c) => {
+		const ids = listIds(resolve(REPO_ROOT, '.alice/runs'), '.jsonl').sort(
+			(a, b) => b.localeCompare(a),
+		);
+		return c.json({ runs: ids.map(summarizeRun) });
+	});
 
-			const worldJsonPath = resolve(
-				repoRoot,
-				'.alice/runs',
-				`${runId}.world.json`,
-			);
-			let worldJson: RawWorldJson | null = null;
-			if (isFile(worldJsonPath)) {
-				try {
-					worldJson = JSON.parse(
-						readFileSync(worldJsonPath, 'utf8'),
-					) as RawWorldJson;
-				} catch {
-					worldJson = null;
-				}
-			}
+	app.get('/api/runs/:id', (c) => {
+		const runId = c.req.param('id');
+		if (!validId(runId)) return c.json({ error: 'Invalid run id' }, 400);
+		const jsonlPath = resolve(REPO_ROOT, '.alice/runs', `${runId}.jsonl`);
+		if (!isFile(jsonlPath)) return c.json({ error: 'Run not found' }, 404);
 
-			const seedUrls = loadSeedUrlsForBundle(repoRoot, worldJson?.bundlePath);
-			sendJson(res, 200, {
-				id: runId,
-				entries,
-				worldJson,
-				seedUrls,
-				rawJsonl,
-			});
-			return;
-		}
-
-		if (pathname === '/api/bundles') {
-			const bundlesDir = resolve(repoRoot, '.alice/bundles');
-			if (!statSync(bundlesDir, { throwIfNoEntry: false })?.isDirectory()) {
-				sendJson(res, 200, { bundles: [] });
-				return;
-			}
-			const names = readdirSync(bundlesDir)
-				.filter((f) => f.endsWith('.bundle.yaml'))
-				.map((f) => f.slice(0, -'.bundle.yaml'.length))
-				.filter(
-					(name) =>
-						validId(name) && isFile(resolve(bundlesDir, `${name}.bundle.yaml`)),
-				)
-				.sort();
-
-			const bundles = names.flatMap((name) => {
-				try {
-					return [summarizeBundle(repoRoot, name)];
-				} catch {
-					console.warn('Skipping unreadable bundle', name);
-					return [];
-				}
-			});
-			sendJson(res, 200, { bundles });
-			return;
-		}
-
-		const bundleMatch = pathname.match(/^\/api\/bundles\/([^/]+)$/);
-		if (bundleMatch?.[1]) {
-			const name = bundleMatch[1];
-			if (!validId(name)) {
-				sendJson(res, 400, { error: 'Invalid bundle name' });
-				return;
-			}
-			const bundlePath = resolve(
-				repoRoot,
-				'.alice/bundles',
-				`${name}.bundle.yaml`,
-			);
-			if (!isFile(bundlePath)) {
-				sendJson(res, 404, { error: 'Bundle not found' });
-				return;
-			}
-			const rawBundleYaml = readFileSync(bundlePath, 'utf8');
-			const bundle = YAML.parse(rawBundleYaml);
-
-			const worldYamlPath = resolve(repoRoot, 'worlds', name, 'world.yaml');
-			const rawWorldYaml = isFile(worldYamlPath)
-				? readFileSync(worldYamlPath, 'utf8')
-				: null;
-
-			let sourceStatus: 'fresh' | 'stale' | 'missing' = 'missing';
-			if (rawWorldYaml !== null) {
-				const currentHash = createHash('sha256')
-					.update(rawWorldYaml, 'utf8')
-					.digest('hex');
-				sourceStatus =
-					(bundle as { sourceHash?: string })?.sourceHash === currentHash
-						? 'fresh'
-						: 'stale';
-			}
-
-			sendJson(res, 200, {
-				name,
-				bundle,
-				sourceStatus,
-				rawBundleYaml,
-				rawWorldYaml,
-			});
-			return;
-		}
-
-		sendJson(res, 404, { error: 'Not found' });
-	} catch {
-		sendJson(res, 500, {
-			error: 'Could not read viewer data',
+		const rawJsonl = readFileSync(jsonlPath, 'utf8');
+		const { worldJson } = readWorldJson(runId);
+		return c.json({
+			id: runId,
+			entries: parseJsonlLines(rawJsonl),
+			worldJson,
+			seedUrls: loadSeedUrlsForBundle(worldJson?.bundlePath),
+			rawJsonl,
 		});
-	}
+	});
+
+	app.get('/api/bundles', (c) => {
+		const names = listIds(
+			resolve(REPO_ROOT, '.alice/bundles'),
+			'.bundle.yaml',
+		).sort();
+		const bundles = names.flatMap((name) => {
+			try {
+				return [summarizeBundle(name)];
+			} catch {
+				console.warn('Skipping unreadable bundle', name);
+				return [];
+			}
+		});
+		return c.json({ bundles });
+	});
+
+	app.get('/api/bundles/:name', (c) => {
+		const name = c.req.param('name');
+		if (!validId(name)) return c.json({ error: 'Invalid bundle name' }, 400);
+		const bundlePath = resolve(
+			REPO_ROOT,
+			'.alice/bundles',
+			`${name}.bundle.yaml`,
+		);
+		if (!isFile(bundlePath)) return c.json({ error: 'Bundle not found' }, 404);
+
+		const rawBundleYaml = readFileSync(bundlePath, 'utf8');
+		const bundle = YAML.parse(rawBundleYaml);
+		const { rawWorldYaml, sourceStatus } = readWorldSource(
+			name,
+			(bundle as { sourceHash?: string })?.sourceHash,
+		);
+		return c.json({ name, bundle, sourceStatus, rawBundleYaml, rawWorldYaml });
+	});
+
+	app.notFound((c) => c.json({ error: 'Not found' }, 404));
+	app.onError((_err, c) =>
+		c.json({ error: 'Could not read viewer data' }, 500),
+	);
+
+	return app;
 }
 
 export function aliceApiPlugin(): Plugin {
+	const listener = getRequestListener(createApiApp().fetch);
+	const middleware: Connect.NextHandleFunction = (req, res, next) => {
+		if (req.method !== 'GET' || !req.url?.startsWith('/api/')) {
+			next();
+			return;
+		}
+		void listener(req, res);
+	};
+
 	return {
 		name: 'alice-read-only-api',
 		configureServer(server) {
-			server.middlewares.use((req, res, next) => {
-				handleApiRequest(req, res, next);
-			});
+			server.middlewares.use(middleware);
 		},
 		configurePreviewServer(server) {
-			server.middlewares.use((req, res, next) => {
-				handleApiRequest(req, res, next);
-			});
+			server.middlewares.use(middleware);
 		},
 	};
 }

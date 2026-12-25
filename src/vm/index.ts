@@ -1,10 +1,15 @@
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { VM as Guest, VMOptions } from '@earendil-works/gondolin';
 import { resolveQemuBinary } from 'qemu-portable';
 import { provision } from './provision.ts';
 import { connectMonitor, type Monitor } from './qmp.ts';
+
+const qemuWrapperScript = fileURLToPath(
+	new URL('./scripts/qemu-wrapper.sh', import.meta.url),
+);
 
 function randomUnicastMac(): string {
 	for (;;) {
@@ -32,39 +37,12 @@ function createGuestQemuWrapper(
 	rtcEpochSeconds?: number,
 ): string {
 	const wrapperPath = resolve(dir, 'qemu-system-aarch64');
-	const rtcArgs =
+	const rtcOpt =
 		rtcEpochSeconds !== undefined
-			? `-rtc ${shellQuote(`base=${new Date(rtcEpochSeconds * 1000).toISOString().slice(0, 19)},clock=vm`)} `
+			? `base=${new Date(rtcEpochSeconds * 1000).toISOString().slice(0, 19)},clock=vm`
 			: '';
-	const script = [
-		'#!/bin/sh',
-		'set -eu',
-		'n=$#',
-		'i=0',
-		'expect_append=0',
-		'while [ "$i" -lt "$n" ]; do',
-		'  arg="$1"',
-		'  shift',
-		'  i=$((i + 1))',
-		'  if [ "$expect_append" -eq 1 ]; then',
-		'    clean=""',
-		'    for tok in $arg; do',
-		'      case "$tok" in',
-		'        sandboxfs.mount=*|sandboxfs.bind=*) continue ;;',
-		'      esac',
-		'      if [ -n "$clean" ]; then clean="$clean $tok"; else clean="$tok"; fi',
-		'    done',
-		'    set -- "$@" "$clean"',
-		'    expect_append=0',
-		'  else',
-		'    set -- "$@" "$arg"',
-		'    if [ "$arg" = "-append" ]; then expect_append=1; fi',
-		'  fi',
-		'done',
-		`exec ${shellQuote(qemuPath)} ${rtcArgs}"$@"`,
-		'',
-	].join('\n');
-	writeFileSync(wrapperPath, script, { encoding: 'utf8', mode: 0o700 });
+	const shim = `#!/bin/sh\nexec /bin/sh ${shellQuote(qemuWrapperScript)} ${shellQuote(qemuPath)} ${shellQuote(rtcOpt)} "$@"\n`;
+	writeFileSync(wrapperPath, shim, { encoding: 'utf8', mode: 0o700 });
 	return wrapperPath;
 }
 

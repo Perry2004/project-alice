@@ -13,9 +13,28 @@ function unreachable(): Error {
 	return error;
 }
 
+function isGuestClosedError(error: unknown): boolean {
+	return (
+		error instanceof Error &&
+		(error as Error & Record<symbol, unknown>)[GUEST_CLOSED_MARKER] === true
+	);
+}
+
 function normalizedPort(url: URL): string {
-	if (url.port) return url.port;
-	return url.protocol === 'https:' ? '443' : '80';
+	return url.port || (url.protocol === 'https:' ? '443' : '80');
+}
+
+function httpResponse(
+	status: number,
+	body: string,
+	now: Date,
+	headers?: Record<string, string>,
+): Response {
+	return new Response(body, {
+		status,
+		statusText: STATUS_CODES[status],
+		headers: { date: now.toUTCString(), ...headers },
+	});
 }
 
 export function gateway(
@@ -34,65 +53,36 @@ export function gateway(
 	const inferenceHost = inferenceUrl.hostname.toLowerCase();
 	const inferencePort = normalizedPort(inferenceUrl);
 
-	function isInferenceTarget(url: URL): boolean {
-		const host = url.hostname.toLowerCase();
-		return (
-			url.protocol === 'http:' &&
-			normalizedPort(url) === inferencePort &&
-			(host === inferenceHost || host === inference.ip)
-		);
-	}
+	const isInferenceTarget = (url: URL) =>
+		url.protocol === 'http:' &&
+		normalizedPort(url) === inferencePort &&
+		(url.hostname.toLowerCase() === inferenceHost ||
+			url.hostname.toLowerCase() === inference.ip);
 
 	return {
-		dns: {
-			mode: 'synthetic',
-			syntheticHostMapping: 'per-host',
-		},
+		dns: { mode: 'synthetic', syntheticHostMapping: 'per-host' },
 		allowWebSockets: false,
 		maxHttpBodyBytes: 2 ** 21,
 		httpHooks: {
 			isIpAllowed: () => false,
 			onRequest: async (request) => {
 				const url = new URL(request.url);
-				if (isInferenceTarget(url)) {
-					return inference.handler(request);
-				}
+				if (isInferenceTarget(url)) return inference.handler(request);
 				if (!town.hasHost(url.hostname)) throw unreachable();
 				if (request.method !== 'GET') {
-					return new Response('Method Not Allowed', {
-						status: 405,
-						statusText: STATUS_CODES[405],
-						headers: {
-							allow: 'GET',
-							date: town.now().toUTCString(),
-						},
+					return httpResponse(405, 'Method Not Allowed', town.now(), {
+						allow: 'GET',
 					});
 				}
 				try {
 					const page = await town.get(url);
 					if (!page) throw unreachable();
-					return new Response(page.body, {
-						status: page.status,
-						statusText: STATUS_CODES[page.status],
-						headers: {
-							date: town.now().toUTCString(),
-							'content-type': page.contentType,
-						},
+					return httpResponse(page.status, page.body, town.now(), {
+						'content-type': page.contentType,
 					});
 				} catch (error) {
-					if (
-						error instanceof Error &&
-						(error as Error & Record<symbol, unknown>)[GUEST_CLOSED_MARKER] ===
-							true
-					)
-						throw error;
-					return new Response('Service Unavailable', {
-						status: 503,
-						statusText: STATUS_CODES[503],
-						headers: {
-							date: town.now().toUTCString(),
-						},
-					});
+					if (isGuestClosedError(error)) throw error;
+					return httpResponse(503, 'Service Unavailable', town.now());
 				}
 			},
 		},

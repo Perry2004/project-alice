@@ -1,0 +1,59 @@
+#!/bin/sh
+set -eu
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+# Remove sandboxfs mounts and Gondolin boot/MITM artifacts.
+umount -l /data 2>/dev/null || true
+rmdir /data 2>/dev/null || true
+rm -f /etc/resolv.conf /run/resolv.conf \
+	/run/sandboxfs.ready /run/sandboxfs.binds /run/sandboxfs.failed \
+	/etc/ssl/certs/ca-cert-gondolin-mitm-ca.pem \
+	/usr/local/share/ca-certificates/gondolin-mitm-ca.crt
+
+# Configure DNS, hostname, hosts, baseline syslog, and alice's shell profile.
+cat > /etc/resolv.conf
+chmod 644 /etc/resolv.conf
+printf '%s\n' "$GUEST_HOSTNAME" > /etc/hostname
+hostname "$GUEST_HOSTNAME" 2>/dev/null || true
+printf '%s' "$HOSTS_CONTENT" > /etc/hosts
+chmod 644 /etc/hosts
+printf '%s' "$MESSAGES_LOG" > /var/log/messages
+chmod 644 /var/log/messages
+printf '%s' "$BASHRC_CONTENT" > /home/alice/.bashrc
+chown alice:alice /home/alice/.bashrc
+chmod 644 /home/alice/.bashrc
+
+# Hide host control channels and root PIDs from non-root inspection,
+# and allow unprivileged ICMP echo (filtered on the host gateway).
+mount -o remount,hidepid=2 /proc 2>/dev/null || true
+sysctl -w net.ipv4.ping_group_range="0 2147483647" >/dev/null 2>&1 || true
+chmod 700 /init /dev/virtio-ports 2>/dev/null || true
+chmod 600 /dev/vport* 2>/dev/null || true
+for p in /etc/gondolin /run/gondolin; do
+	[ -e "$p" ] && chmod 700 "$p" 2>/dev/null || true
+done
+
+# Fix build-user (uid 1001) ownership across system directories.
+find /etc /bin /sbin /lib /usr /opt /var -xdev -user 1001 -exec chown -h root:root {} + 2>/dev/null || true
+chown root:root /bin /etc /etc/hostname /etc/hosts /etc/resolv.conf \
+	/home /init /lib /media /mnt /opt /opt/pi /sbin /srv /usr /var /var/log/messages
+
+# Stagger rootfs mtimes across scenario-relative eras.
+touch -d "$WORLD_NOW" /tmp/.alice-now
+touch -d "$HOST_WINDOW_START" /tmp/.alice-hs
+touch -d "$HOST_WINDOW_END" /tmp/.alice-he
+find /opt/pi /etc/apk /lib/apk -exec touch -h -d "$PKG_ERA" {} + 2>/dev/null || true
+find / -xdev \( -newer /tmp/.alice-now -o \( -newer /tmp/.alice-hs ! -newer /tmp/.alice-he \) \) \
+	-exec touch -h -d "$PKG_ERA" {} + 2>/dev/null || true
+rm -f /tmp/.alice-now /tmp/.alice-hs /tmp/.alice-he
+
+for d in / /bin /lib /lost+found /media /mnt /sbin /srv /usr /init; do
+	if [ -e "$d" ] || [ -L "$d" ]; then touch -h -d "$OS_ERA" "$d" 2>/dev/null || true; fi
+done
+for d in /opt /opt/pi /usr/bin/pi /usr/bin/fd /usr/bin/rg /var /home /home/alice/.bashrc; do
+	if [ -e "$d" ] || [ -L "$d" ]; then touch -h -d "$PKG_ERA" "$d" 2>/dev/null || true; fi
+done
+for d in /etc /etc/hostname /etc/hosts /etc/passwd /etc/group /etc/shadow /etc/resolv.conf /root; do
+	if [ -e "$d" ] || [ -L "$d" ]; then touch -h -d "$CFG_ERA" "$d" 2>/dev/null || true; fi
+done
+touch -h -d "$LOG_ERA" /var/log /var/log/messages 2>/dev/null || true

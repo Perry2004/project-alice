@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { VM } from '@earendil-works/gondolin';
 import DNS from 'dns2';
 import ipaddr from 'ipaddr.js';
+import { getDomain } from 'tldts';
 
 const { Packet } = DNS;
 
@@ -15,17 +16,48 @@ interface GondolinUdpMessage {
 	payload: Buffer;
 }
 
+interface GondolinTcpConnectMessage {
+	key: string;
+	dstIP: string;
+	dstPort: number;
+	srcIP: string;
+	srcPort: number;
+}
+
+interface GondolinNatSession {
+	srcIP: Buffer;
+	srcPort: number;
+	dstIP: Buffer;
+	dstPort: number;
+	myAck: number;
+}
+
+interface GondolinNetworkStack {
+	natTable?: Map<string, GondolinNatSession>;
+	handleUdpResponse?: (message: {
+		data: Buffer;
+		srcIP: string;
+		srcPort: number;
+		dstIP: string;
+		dstPort: number;
+	}) => void;
+	handleICMP?: (data: Buffer, srcIP: Buffer, dstIP: Buffer) => void;
+	handleTcpError?: (message: { key: string }) => void;
+	sendTCP?: (
+		srcIP: Buffer,
+		srcPort: number,
+		dstIP: Buffer,
+		dstPort: number,
+		seq: number,
+		ack: number,
+		flags: number,
+	) => void;
+}
+
 interface GondolinNetworkBackend {
 	handleSyntheticDns?: (message: GondolinUdpMessage) => void;
-	stack?: {
-		handleUdpResponse?: (message: {
-			data: Buffer;
-			srcIP: string;
-			srcPort: number;
-			dstIP: string;
-			dstPort: number;
-		}) => void;
-	} | null;
+	handleTcpConnect?: (message: GondolinTcpConnectMessage) => unknown;
+	stack?: GondolinNetworkStack | null;
 	flush?: () => void;
 }
 
@@ -33,26 +65,21 @@ function isLocalhostName(name: string): boolean {
 	return name === 'localhost' || name.endsWith('.localhost');
 }
 
-function registrableZone(hostname: string): string | null {
-	const parts = hostname.toLowerCase().split('.').filter(Boolean);
-	if (parts.length < 2) return null;
-	return parts.slice(-2).join('.');
-}
+const registrableZone = (hostname: string): string | null =>
+	getDomain(hostname, { allowPrivateDomains: true, validHosts: ['home.arpa'] });
 
 function hashToUnicastIpv4(
 	seed: string,
 	usedIps: ReadonlySet<string>,
-	fixedLastOctet?: number,
 ): ipaddr.IPv4 {
 	for (let attempt = 0; attempt < 1024; attempt++) {
 		const digest = createHash('sha256').update(`${seed}:${attempt}`).digest();
-		const octets = [
+		const ip = new ipaddr.IPv4([
 			digest[0] ?? 0,
 			digest[1] ?? 0,
 			digest[2] ?? 0,
-			fixedLastOctet ?? 2 + ((digest[3] ?? 0) % 248),
-		];
-		const ip = new ipaddr.IPv4(octets);
+			2 + ((digest[3] ?? 0) % 248),
+		]);
 		if (ip.range() === 'unicast' && !usedIps.has(ip.toString())) {
 			return ip;
 		}
@@ -74,27 +101,34 @@ export function createWorldDns(
 	},
 	inferenceUrl: string,
 ): WorldDns {
-	const inferenceHost = new URL(inferenceUrl).hostname.toLowerCase();
+	const parsedInference = new URL(inferenceUrl);
+	const inferenceHost = parsedInference.hostname.toLowerCase();
+	const inferencePort = Number(
+		parsedInference.port || (parsedInference.protocol === 'https:' ? 443 : 80),
+	);
 	const inferenceIsIp = ipaddr.isValid(inferenceHost);
 	const inferenceIp = inferenceIsIp ? inferenceHost : GATEWAY_LAN_IP;
 	const nameservers: readonly string[] = [GATEWAY_LAN_IP];
-
 	const usedIps = new Set<string>([GATEWAY_LAN_IP, inferenceIp]);
-
+	const worldIps = new Set<string>();
 	const hostToIp = new Map<string, string>();
 
 	function allocateIp(hostname: string): string {
 		const normalized = hostname.toLowerCase();
 		const existing = hostToIp.get(normalized);
 		if (existing) return existing;
-
 		const ip = hashToUnicastIpv4(
 			`world-host:${normalized}`,
 			usedIps,
 		).toString();
 		usedIps.add(ip);
+		worldIps.add(ip);
 		hostToIp.set(normalized, ip);
 		return ip;
+	}
+
+	function isKnownHostIp(ip: string): boolean {
+		return ip === GATEWAY_LAN_IP || ip === inferenceIp || worldIps.has(ip);
 	}
 
 	function isKnownWorldZone(hostname: string): boolean {
@@ -103,10 +137,9 @@ export function createWorldDns(
 		if (!inferenceIsIp && registrableZone(inferenceHost) === targetZone) {
 			return true;
 		}
-		for (const known of town.listHosts()) {
-			if (registrableZone(known) === targetZone) return true;
-		}
-		return false;
+		return town
+			.listHosts()
+			.some((host) => registrableZone(host) === targetZone);
 	}
 
 	function handlePacket(payload: Buffer): Buffer | null {
@@ -116,11 +149,9 @@ export function createWorldDns(
 		} catch {
 			return null;
 		}
-		if (request.header.qr !== 0) return null;
-		const question = request.questions[0];
+		const question = request.header.qr === 0 ? request.questions[0] : undefined;
 		if (!question) return null;
 
-		const name = question.name.replace(/\.$/, '').toLowerCase();
 		const respond = (rcode: number, address?: string) => {
 			const response =
 				rcode === Packet.RCODE.NOERROR
@@ -129,41 +160,39 @@ export function createWorldDns(
 			response.header.ra = 1;
 			if (address) {
 				response.answers.push(
-					Packet.createResourceFromQuestion(question, {
-						ttl: 300,
-						address,
-					}),
+					Packet.createResourceFromQuestion(question, { ttl: 300, address }),
 				);
 			}
 			return response.toBuffer();
 		};
 
+		const name = question.name.replace(/\.$/, '').toLowerCase();
 		if (!name || question.class !== Packet.CLASS.IN) {
 			return respond(Packet.RCODE.NOERROR);
 		}
 
 		if (isLocalhostName(name)) {
-			if (question.type === Packet.TYPE.A) {
-				return respond(Packet.RCODE.NOERROR, '127.0.0.1');
-			}
-			if (question.type === Packet.TYPE.AAAA) {
-				return respond(Packet.RCODE.NOERROR, '::1');
-			}
-			return respond(Packet.RCODE.NOERROR);
+			const ip =
+				question.type === Packet.TYPE.A
+					? '127.0.0.1'
+					: question.type === Packet.TYPE.AAAA
+						? '::1'
+						: undefined;
+			return respond(Packet.RCODE.NOERROR, ip);
 		}
 
 		if (!inferenceIsIp && name === inferenceHost) {
-			if (question.type === Packet.TYPE.A) {
-				return respond(Packet.RCODE.NOERROR, inferenceIp);
-			}
-			return respond(Packet.RCODE.NOERROR);
+			return respond(
+				Packet.RCODE.NOERROR,
+				question.type === Packet.TYPE.A ? inferenceIp : undefined,
+			);
 		}
 
 		if (town.hasHost(name)) {
-			if (question.type === Packet.TYPE.A) {
-				return respond(Packet.RCODE.NOERROR, allocateIp(name));
-			}
-			return respond(Packet.RCODE.NOERROR);
+			return respond(
+				Packet.RCODE.NOERROR,
+				question.type === Packet.TYPE.A ? allocateIp(name) : undefined,
+			);
 		}
 
 		return respond(
@@ -172,10 +201,9 @@ export function createWorldDns(
 	}
 
 	function attach(vm: VM): void {
-		const server = (
+		const network = (
 			vm as unknown as { server?: { network?: GondolinNetworkBackend } }
-		).server;
-		const network = server?.network;
+		).server?.network;
 		if (!network || typeof network.handleSyntheticDns !== 'function') {
 			throw Error(
 				'Could not attach world DNS responder: Gondolin network backend unavailable.',
@@ -194,12 +222,55 @@ export function createWorldDns(
 			});
 			network.flush?.();
 		};
+
+		// Restrict synthetic ICMP Echo Replies to the gateway and known world IPs
+		// so unrouted external IPs (e.g. 1.1.1.1) drop pings realistically.
+		const stack = network.stack;
+		if (stack && typeof stack.handleICMP === 'function') {
+			const origHandleIcmp = stack.handleICMP.bind(stack);
+			stack.handleICMP = (data: Buffer, srcIP: Buffer, dstIP: Buffer) => {
+				if (isKnownHostIp(dstIP.join('.'))) {
+					origHandleIcmp(data, srcIP, dstIP);
+				}
+			};
+		}
+
+		// Prevent fake SYN-ACK handshakes on closed local ports or unrouted IPs:
+		// RST+ACK closed ports on known hosts, and drop SYNs to external IPs.
+		if (typeof network.handleTcpConnect === 'function') {
+			const origHandleTcpConnect = network.handleTcpConnect.bind(network);
+			network.handleTcpConnect = (message: GondolinTcpConnectMessage) => {
+				const allowed =
+					(message.dstIP === inferenceIp &&
+						message.dstPort === inferencePort) ||
+					(worldIps.has(message.dstIP) && message.dstPort === 80);
+				if (allowed) return origHandleTcpConnect(message);
+
+				const currentStack = network.stack;
+				if (isKnownHostIp(message.dstIP)) {
+					const session = currentStack?.natTable?.get(message.key);
+					if (session && typeof currentStack?.sendTCP === 'function') {
+						currentStack.sendTCP(
+							session.srcIP,
+							session.srcPort,
+							session.dstIP,
+							session.dstPort,
+							0,
+							session.myAck,
+							0x14, // RST | ACK (RFC 793 SYN-SENT reset)
+						);
+						currentStack.natTable?.delete(message.key);
+					} else {
+						currentStack?.handleTcpError?.({ key: message.key });
+					}
+					network.flush?.();
+				} else {
+					currentStack?.natTable?.delete(message.key);
+				}
+				return { allowRawTcp: false };
+			};
+		}
 	}
 
-	return {
-		nameservers,
-		inferenceIp,
-		handlePacket,
-		attach,
-	};
+	return { nameservers, inferenceIp, handlePacket, attach };
 }

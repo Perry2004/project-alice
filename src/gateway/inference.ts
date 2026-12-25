@@ -11,21 +11,19 @@ import type { ProxySettings, ThinkingLevel } from '../config.ts';
 const PUBLIC_EVENT_TYPE =
 	/^response\.(created|in_progress|completed|incomplete|output_item\.(added|done)|content_part\.(added|done)|output_text\.(delta|done)|reasoning_summary_part\.(added|done)|reasoning_summary_text\.(delta|done)|reasoning_text\.(delta|done)|function_call_arguments\.(delta|done))$/;
 
-const FunctionToolSchema = z
-	.object({
-		type: z.literal('function'),
-	})
-	.passthrough();
-
 const ResponsesRequestSchema = z.object({
 	model: z.string(),
-	stream: z.boolean().optional(),
-	input: z.unknown(),
+	stream: z.literal(true, {
+		error: 'This server only supports streaming responses (set stream: true).',
+	}),
+	input: z.array(z.unknown(), {
+		error: "Invalid 'input': expected an array of input items.",
+	}),
 	instructions: z.string().optional(),
-	tools: z.array(FunctionToolSchema).optional(),
+	tools: z.array(z.looseObject({ type: z.literal('function') })).optional(),
 });
 
-function isObject(value: unknown): value is Record<string, unknown> {
+function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -36,18 +34,25 @@ function openaiError(
 	type = 'invalid_request_error',
 	param: string | null = null,
 ) {
-	return c.json(
-		{
-			error: {
-				message,
-				type,
-				param,
-				code: null,
-			},
-		},
-		status,
-	);
+	return c.json({ error: { message, type, param, code: null } }, status);
 }
+
+const modelNotFound = (c: Context, id: string) =>
+	openaiError(
+		c,
+		404,
+		`The model '${id}' does not exist.`,
+		'invalid_request_error',
+		'model',
+	);
+
+const backendUnavailable = (c: Context) =>
+	openaiError(
+		c,
+		502,
+		'The inference backend is temporarily unavailable.',
+		'server_error',
+	);
 
 // Forward public Responses events (including reasoning), masking the upstream
 // model ID with the guest-visible alias and redacting credentials.
@@ -65,12 +70,12 @@ function publicEvents(key: string, modelAlias: string) {
 			} catch {
 				return;
 			}
-			if (!isObject(event)) return;
+			if (!isRecord(event)) return;
 			const { type, response } = event;
 			if (typeof type !== 'string' || !PUBLIC_EVENT_TYPE.test(type)) return;
 
 			if (response !== undefined) {
-				if (!isObject(response)) return;
+				if (!isRecord(response)) return;
 				const { id, status, incomplete_details, usage, output } = response;
 				event = {
 					...event,
@@ -130,25 +135,13 @@ export function proxy({
 	}
 
 	app.get(`${basePath}/models`, (c) =>
-		c.json({
-			object: 'list',
-			data: [modelEntry],
-		}),
+		c.json({ object: 'list', data: [modelEntry] }),
 	);
 
 	const modelsPrefix = `${basePath}/models/`;
 	app.get(`${basePath}/models/*`, (c) => {
 		const id = decodeURIComponent(c.req.path.slice(modelsPrefix.length));
-		if (id !== modelAlias) {
-			return openaiError(
-				c,
-				404,
-				`The model '${id}' does not exist.`,
-				'invalid_request_error',
-				'model',
-			);
-		}
-		return c.json(modelEntry);
+		return id === modelAlias ? c.json(modelEntry) : modelNotFound(c, id);
 	});
 
 	app.post(`${basePath}/responses`, async (c) => {
@@ -159,45 +152,25 @@ export function proxy({
 			return openaiError(c, 400, 'Could not parse JSON request body.');
 		}
 
-		const parsed = ResponsesRequestSchema.safeParse(rawBody);
-		if (!parsed.success) {
-			return openaiError(c, 400, 'Invalid request payload for /responses.');
+		if (isRecord(rawBody)) {
+			const { model: requested } = rawBody;
+			if (typeof requested === 'string' && requested !== modelAlias) {
+				return modelNotFound(c, requested);
+			}
 		}
 
-		const {
-			model: requested,
-			stream,
-			input,
-			instructions,
-			tools,
-		} = parsed.data;
-		if (requested !== modelAlias) {
-			return openaiError(
-				c,
-				404,
-				`The model '${requested}' does not exist.`,
-				'invalid_request_error',
-				'model',
-			);
+		const parsed = ResponsesRequestSchema.safeParse(rawBody);
+		if (!parsed.success) {
+			const issue = parsed.error.issues[0];
+			const param = typeof issue?.path[0] === 'string' ? issue.path[0] : null;
+			const message =
+				issue && (param === 'stream' || param === 'input')
+					? issue.message
+					: 'Invalid request payload for /responses.';
+			return openaiError(c, 400, message, 'invalid_request_error', param);
 		}
-		if (stream !== true) {
-			return openaiError(
-				c,
-				400,
-				'This server only supports streaming responses (set stream: true).',
-				'invalid_request_error',
-				'stream',
-			);
-		}
-		if (!Array.isArray(input)) {
-			return openaiError(
-				c,
-				400,
-				"Invalid 'input': expected an array of input items.",
-				'invalid_request_error',
-				'input',
-			);
-		}
+
+		const { input, instructions, tools } = parsed.data;
 
 		try {
 			const response = await fetch(endpoint, {
@@ -232,12 +205,7 @@ export function proxy({
 				!response.headers.get('content-type')?.includes('text/event-stream')
 			) {
 				await response.body?.cancel();
-				return openaiError(
-					c,
-					502,
-					'The inference backend is temporarily unavailable.',
-					'server_error',
-				);
+				return backendUnavailable(c);
 			}
 
 			return new Response(
@@ -256,22 +224,12 @@ export function proxy({
 				},
 			);
 		} catch {
-			return openaiError(
-				c,
-				502,
-				'The inference backend is temporarily unavailable.',
-				'server_error',
-			);
+			return backendUnavailable(c);
 		}
 	});
 
 	app.notFound((c) =>
-		openaiError(
-			c,
-			404,
-			`Invalid URL (${c.req.method} ${c.req.path})`,
-			'invalid_request_error',
-		),
+		openaiError(c, 404, `Invalid URL (${c.req.method} ${c.req.path})`),
 	);
 
 	app.onError((_err, c) =>

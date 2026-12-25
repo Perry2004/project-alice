@@ -1,14 +1,12 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { createOpenAI } from '@ai-sdk/openai';
+import { Command, CommanderError, Option } from 'commander';
+import { z } from 'zod';
 import {
 	defaultBundlePath,
 	resolveBundleLocation,
 	resolveWorldLocation,
 } from './world/bundle.ts';
-
-const validModelId =
-	/^(?=.{1,128}$)[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/;
-const validHostname = /^(?=.{1,63}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i;
 
 export const DEFAULT_MODEL_ALIAS = 'local-instruct';
 export const DEFAULT_INFERENCE_URL = 'http://llm.home.arpa:8080/v1';
@@ -56,130 +54,73 @@ export interface EnrichConfig extends ProxySettings {
 
 export type CliConfig = StartConfig | EnrichConfig;
 
-function loadEnv(): void {
-	if (existsSync('.env')) {
-		process.loadEnvFile('.env');
+const ModelIdSchema = z
+	.string()
+	.regex(
+		/^(?=.{1,128}$)[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/,
+	);
+const HostnameSchema = z
+	.string()
+	.trim()
+	.toLowerCase()
+	.regex(/^(?=.{1,63}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/);
+
+function check<T>(schema: z.ZodType<T>, value: unknown, message: string): T {
+	const result = schema.safeParse(value);
+	if (!result.success) throw Error(message);
+	return result.data;
+}
+
+function parsePlainUrl(
+	raw: string,
+	protocol: 'http:' | 'https:',
+	label: string,
+): URL {
+	let url: URL;
+	try {
+		url = new URL(raw);
+	} catch {
+		throw Error(`Invalid ${label}: "${raw}".`);
 	}
+	if (
+		url.protocol !== protocol ||
+		url.username ||
+		url.password ||
+		(protocol === 'http:' && (url.search || url.hash))
+	) {
+		throw Error(
+			`${label} must be a plain ${protocol}// URL without credentials${protocol === 'http:' ? ', query, or fragment' : ''}.`,
+		);
+	}
+	return url;
 }
 
 function readProxySettings(): ProxySettings {
-	loadEnv();
 	const { ALICE_BASE_URL, ALICE_API_KEY } = process.env;
-	const rawBaseUrl = ALICE_BASE_URL?.trim();
+	const baseUrl = ALICE_BASE_URL?.trim().replace(/\/$/, '');
 	const key = ALICE_API_KEY?.trim();
-	if (!rawBaseUrl) {
+	if (!baseUrl) {
 		throw Error(
 			'Set ALICE_BASE_URL to an HTTPS OpenAI Responses API base URL.',
 		);
 	}
-	if (!key) {
-		throw Error('Set ALICE_API_KEY to your inference API key.');
-	}
-	const baseUrl = rawBaseUrl.replace(/\/$/, '');
-	let endpoint: URL;
-	try {
-		endpoint = new URL(`${baseUrl}/responses`);
-	} catch {
-		throw Error('Invalid ALICE_BASE_URL.');
-	}
-	if (
-		endpoint.protocol !== 'https:' ||
-		endpoint.username ||
-		endpoint.password
-	) {
-		throw Error(
-			'ALICE_BASE_URL must be an HTTPS URL without embedded credentials.',
-		);
-	}
+	if (!key) throw Error('Set ALICE_API_KEY to your inference API key.');
+	const endpoint = parsePlainUrl(
+		`${baseUrl}/responses`,
+		'https:',
+		'ALICE_BASE_URL',
+	);
 	return { baseUrl, endpoint, key };
 }
 
-function requireModel(value: string | undefined, envName: string): string {
-	if (!value || !validModelId.test(value)) {
-		throw Error(`Set ${envName} to a valid model ID.`);
-	}
-	return value;
-}
+const requireModel = (value: string | undefined, label: string) =>
+	check(ModelIdSchema, value, `Set ${label} to a valid model ID.`);
 
-function parseInferenceUrl(raw: string | undefined): string {
-	const value = raw?.trim() || DEFAULT_INFERENCE_URL;
-	let parsed: URL;
-	try {
-		parsed = new URL(value);
-	} catch {
-		throw Error(
-			`Invalid inference URL "${value}". Expected an HTTP URL like ${DEFAULT_INFERENCE_URL}.`,
-		);
-	}
-	if (
-		parsed.protocol !== 'http:' ||
-		parsed.username ||
-		parsed.password ||
-		parsed.search ||
-		parsed.hash
-	) {
-		throw Error(
-			`Invalid inference URL "${value}". Must be a plain http:// URL without credentials, query, or fragment.`,
-		);
-	}
-	return parsed.href.replace(/\/$/, '');
-}
-
-function parseHostname(raw: string | undefined): string {
-	const value = (raw?.trim() || DEFAULT_HOSTNAME).toLowerCase();
-	if (!validHostname.test(value)) {
-		throw Error(
-			`Invalid hostname "${value}". Expected a lowercase DNS label like "${DEFAULT_HOSTNAME}".`,
-		);
-	}
-	return value;
-}
-
-function parseThinking(raw: string | undefined): ThinkingLevel {
-	if (!raw) return 'low';
-	const normalized = raw.trim().toLowerCase();
-	if ((THINKING_LEVELS as readonly string[]).includes(normalized)) {
-		return normalized as ThinkingLevel;
-	}
-	throw Error(
-		`Invalid thinking level "${raw}". Expected one of: ${THINKING_LEVELS.join(', ')}.`,
-	);
-}
-
-const BOOLEAN_FLAGS = new Set(['interactive']);
-
-function parseFlags(args: string[]): Map<string, string> {
-	const flags = new Map<string, string>();
-	for (let i = 0; i < args.length; i++) {
-		const arg = args[i];
-		if (!arg) continue;
-		if (arg === '--') continue;
-		if (arg === '-i') {
-			flags.set('interactive', 'true');
-			continue;
-		}
-		if (!arg.startsWith('--')) {
-			throw Error(`Unexpected argument: ${arg}`);
-		}
-		const eq = arg.indexOf('=');
-		if (eq !== -1) {
-			flags.set(arg.slice(2, eq), arg.slice(eq + 1));
-		} else {
-			const name = arg.slice(2);
-			if (BOOLEAN_FLAGS.has(name)) {
-				flags.set(name, 'true');
-				continue;
-			}
-			const next = args[i + 1];
-			if (next === undefined || next.startsWith('--')) {
-				throw Error(`Missing value for flag ${arg}`);
-			}
-			flags.set(name, next);
-			i++;
-		}
-	}
-	return flags;
-}
+const thinkingOption = () =>
+	new Option('--thinking <level>', 'Reasoning effort level')
+		.choices(THINKING_LEVELS)
+		.env('ALICE_THINKING')
+		.default('low');
 
 export function responsesModel(settings: ProxySettings, modelId: string) {
 	return createOpenAI({
@@ -197,123 +138,149 @@ export function openaiProviderOptions(thinking: ThinkingLevel) {
 	};
 }
 
-// Preserved signature for gateway/inference.ts compatibility.
-export function config() {
-	const proxy = readProxySettings();
-	const {
-		ALICE_MODEL,
-		ALICE_MODEL_ALIAS,
-		ALICE_INFERENCE_URL,
-		ALICE_HOSTNAME,
-		ALICE_WORLD_MODEL,
-		ALICE_THINKING,
-	} = process.env;
-	const model = requireModel(ALICE_MODEL, 'ALICE_MODEL');
-	const modelAlias = requireModel(
-		ALICE_MODEL_ALIAS ?? DEFAULT_MODEL_ALIAS,
-		'ALICE_MODEL_ALIAS',
-	);
-	const inferenceUrl = parseInferenceUrl(ALICE_INFERENCE_URL);
-	const hostname = parseHostname(ALICE_HOSTNAME);
-	const worldModel = requireModel(ALICE_WORLD_MODEL, 'ALICE_WORLD_MODEL');
-	const thinking = parseThinking(ALICE_THINKING);
-	return {
-		...proxy,
-		model,
-		modelAlias,
-		inferenceUrl,
-		hostname,
-		worldModel,
-		thinking,
-	};
-}
-
 export function parseCli(argv = process.argv.slice(2)): CliConfig {
-	const proxy = readProxySettings();
-	const {
-		ALICE_ENRICH_MODEL,
-		ALICE_MODEL,
-		ALICE_MODEL_ALIAS,
-		ALICE_INFERENCE_URL,
-		ALICE_HOSTNAME,
-		ALICE_WORLD_MODEL,
-		ALICE_THINKING,
-		ALICE_PROMPT,
-	} = process.env;
-	const first = argv[0];
-	const isEnrich = first === 'enrich';
-	const rest = first === 'enrich' || first === 'start' ? argv.slice(1) : argv;
-	const flags = parseFlags(rest);
-	const thinking = parseThinking(flags.get('thinking') ?? ALICE_THINKING);
+	if (existsSync('.env')) process.loadEnvFile('.env');
+	let parsed: CliConfig | undefined;
 
-	if (isEnrich) {
-		const { worldPath, worldName } = resolveWorldLocation(flags.get('world'));
-		const outPath = flags.get('out') ?? defaultBundlePath(worldName);
-		const enrichModel = requireModel(
-			ALICE_ENRICH_MODEL || ALICE_WORLD_MODEL,
-			'ALICE_ENRICH_MODEL or ALICE_WORLD_MODEL',
+	const program = new Command('alice').exitOverride();
+
+	program
+		.command('enrich')
+		.description('Enrich a world definition into a bundle')
+		.option('--world <name-or-path>', 'World name or YAML path')
+		.option('--out <path>', 'Output bundle path')
+		.addOption(thinkingOption())
+		.action(
+			(opts: { world?: string; out?: string; thinking: ThinkingLevel }) => {
+				const proxy = readProxySettings();
+				const { ALICE_ENRICH_MODEL, ALICE_WORLD_MODEL } = process.env;
+				const { worldPath, worldName } = resolveWorldLocation(opts.world);
+				parsed = {
+					...proxy,
+					mode: 'enrich',
+					enrichModel: requireModel(
+						ALICE_ENRICH_MODEL || ALICE_WORLD_MODEL,
+						'ALICE_ENRICH_MODEL or ALICE_WORLD_MODEL',
+					),
+					thinking: opts.thinking,
+					worldPath,
+					outPath: opts.out ?? defaultBundlePath(worldName),
+				};
+			},
 		);
-		return {
-			...proxy,
-			mode: 'enrich',
-			enrichModel,
-			thinking,
-			worldPath,
-			outPath,
-		};
-	}
 
-	const model = requireModel(ALICE_MODEL, 'ALICE_MODEL');
-	const modelAlias = requireModel(
-		flags.get('model-alias') ?? ALICE_MODEL_ALIAS ?? DEFAULT_MODEL_ALIAS,
-		'--model-alias / ALICE_MODEL_ALIAS',
-	);
-	const inferenceUrl = parseInferenceUrl(
-		flags.get('inference-url') ?? ALICE_INFERENCE_URL,
-	);
-	const hostname = parseHostname(flags.get('hostname') ?? ALICE_HOSTNAME);
-	const worldModel = requireModel(ALICE_WORLD_MODEL, 'ALICE_WORLD_MODEL');
-	const { bundlePath, worldPath } = resolveBundleLocation(
-		flags.get('bundle'),
-		flags.get('world'),
-	);
+	program
+		.command('start', { isDefault: true })
+		.description('Run Alice inside a simulated world VM')
+		.option('--world <name-or-path>', 'World name or YAML path')
+		.option('--bundle <path>', 'Enriched world bundle path')
+		.addOption(thinkingOption())
+		.addOption(
+			new Option('--model-alias <id>', 'Guest-visible model ID')
+				.env('ALICE_MODEL_ALIAS')
+				.default(DEFAULT_MODEL_ALIAS),
+		)
+		.addOption(
+			new Option('--inference-url <url>', 'Guest-visible inference base URL')
+				.env('ALICE_INFERENCE_URL')
+				.default(DEFAULT_INFERENCE_URL),
+		)
+		.addOption(
+			new Option('--hostname <name>', 'Guest Linux hostname')
+				.env('ALICE_HOSTNAME')
+				.default(DEFAULT_HOSTNAME),
+		)
+		.addOption(
+			new Option('--prompt <text>', 'Prompt for headless run').env(
+				'ALICE_PROMPT',
+			),
+		)
+		.option('--prompt-file <path>', 'Read prompt from a file')
+		.option('-i, --interactive', 'Run Pi in interactive TUI mode', false)
+		.action(
+			(
+				opts: {
+					world?: string;
+					bundle?: string;
+					thinking: ThinkingLevel;
+					modelAlias: string;
+					inferenceUrl: string;
+					hostname: string;
+					prompt?: string;
+					promptFile?: string;
+					interactive: boolean;
+				},
+				cmd: Command,
+			) => {
+				const proxy = readProxySettings();
+				const { ALICE_MODEL, ALICE_WORLD_MODEL } = process.env;
+				const { bundlePath, worldPath } = resolveBundleLocation(
+					opts.bundle,
+					opts.world,
+				);
+				const rawPrompt =
+					cmd.getOptionValueSource('prompt') === 'cli'
+						? opts.prompt
+						: opts.promptFile
+							? readFileSync(opts.promptFile, 'utf8')
+							: opts.prompt;
+				const prompt = rawPrompt?.trim() || undefined;
+				const isTty = Boolean(process.stdin.isTTY && process.stdout.isTTY);
+				const interactive = opts.interactive || (!prompt && isTty);
+				if (interactive && !isTty) {
+					throw Error('Interactive PTY mode requires a TTY stdin and stdout.');
+				}
+				if (!interactive && !prompt) {
+					throw Error(
+						'Missing prompt. Provide --prompt "...", --prompt-file <path>, set ALICE_PROMPT, or run interactively in a TTY.',
+					);
+				}
 
-	const promptFlag = flags.get('prompt');
-	const promptFile = flags.get('prompt-file');
-	let prompt = promptFlag;
-	if (!prompt && promptFile) {
-		prompt = readFileSync(promptFile, 'utf8');
-	}
-	if (!prompt) {
-		prompt = ALICE_PROMPT;
-	}
-	prompt = prompt?.trim() || undefined;
-
-	const isTty = Boolean(process.stdin.isTTY && process.stdout.isTTY);
-	const explicitInteractive = flags.has('interactive');
-	const interactive = explicitInteractive || (!prompt && isTty);
-
-	if (interactive && !isTty) {
-		throw Error('Interactive PTY mode requires a TTY stdin and stdout.');
-	}
-	if (!interactive && !prompt) {
-		throw Error(
-			'Missing prompt. Provide --prompt "...", --prompt-file <path>, set ALICE_PROMPT, or run interactively in a TTY.',
+				parsed = {
+					...proxy,
+					mode: 'start',
+					model: requireModel(ALICE_MODEL, 'ALICE_MODEL'),
+					modelAlias: requireModel(
+						opts.modelAlias,
+						'--model-alias / ALICE_MODEL_ALIAS',
+					),
+					inferenceUrl: parsePlainUrl(
+						opts.inferenceUrl.trim() || DEFAULT_INFERENCE_URL,
+						'http:',
+						'inference URL',
+					).href.replace(/\/$/, ''),
+					hostname: check(
+						HostnameSchema,
+						opts.hostname,
+						`Invalid hostname "${opts.hostname.trim().toLowerCase()}". Expected a lowercase DNS label like "${DEFAULT_HOSTNAME}".`,
+					),
+					worldModel: requireModel(ALICE_WORLD_MODEL, 'ALICE_WORLD_MODEL'),
+					thinking: opts.thinking,
+					bundlePath,
+					worldPath,
+					interactive,
+					prompt,
+				};
+			},
 		);
-	}
 
-	return {
-		...proxy,
-		mode: 'start',
-		model,
-		modelAlias,
-		inferenceUrl,
-		hostname,
-		worldModel,
-		thinking,
-		bundlePath,
-		worldPath,
-		interactive,
-		prompt,
-	};
+	const normalizedArgv =
+		argv[0] === '--'
+			? argv.slice(1)
+			: (argv[0] === 'start' || argv[0] === 'enrich') && argv[1] === '--'
+				? [argv[0], ...argv.slice(2)]
+				: argv;
+	try {
+		program.parse(normalizedArgv, { from: 'user' });
+	} catch (error) {
+		if (
+			error instanceof CommanderError &&
+			error.code === 'commander.helpDisplayed'
+		) {
+			process.exit(0);
+		}
+		throw error;
+	}
+	if (!parsed) throw Error('Failed to parse CLI arguments.');
+	return parsed;
 }
