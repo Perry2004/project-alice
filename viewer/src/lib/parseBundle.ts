@@ -1,9 +1,15 @@
-import YAML from 'yaml';
+import { parseEnrichTrace } from './parseEnrich.ts';
 import type {
+	ActiveEnrichState,
 	BundleHomeFile,
 	BundleLoreEntry,
 	BundleSeedPage,
+	CheckpointSummary,
+	EnrichTrace,
 	ParsedBundle,
+	SiteBlueprint,
+	WorldRouting,
+	WorldSourceStatus,
 } from './types.ts';
 
 function safeHost(url: string): string {
@@ -16,21 +22,53 @@ function safeHost(url: string): string {
 
 export function parseBundleData(input: {
 	name: string;
+	hasBundle?: boolean;
+	hasWorldYaml?: boolean;
 	bundle: unknown;
-	sourceStatus?: 'fresh' | 'stale' | 'missing';
+	sourceStatus?: WorldSourceStatus;
 	rawBundleYaml: string;
 	rawWorldYaml?: string | null;
+	enrichEntries?: unknown[] | null;
+	rawEnrichJsonl?: string | null;
+	checkpoint?: CheckpointSummary;
+	activeEnrich?: ActiveEnrichState | null;
 }): ParsedBundle {
 	const raw =
 		typeof input.bundle === 'object' && input.bundle !== null
 			? (input.bundle as Record<string, unknown>)
 			: {};
 
-	const privateHosts = Array.isArray(raw.privateHosts)
-		? raw.privateHosts
-				.filter((h): h is string => typeof h === 'string')
-				.map((h) => h.toLowerCase())
+	const rawRouting =
+		typeof raw.routing === 'object' && raw.routing !== null
+			? (raw.routing as Record<string, unknown>)
+			: {};
+	const strList = (v: unknown) =>
+		Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+	const routing: WorldRouting = {
+		external: rawRouting.external === 'unreachable' ? 'unreachable' : 'decide',
+		passthrough: strList(rawRouting.passthrough),
+		augment: strList(rawRouting.augment),
+		block: strList(rawRouting.block),
+	};
+
+	const sites: SiteBlueprint[] = Array.isArray(raw.sites)
+		? raw.sites
+				.filter(
+					(s): s is Record<string, unknown> =>
+						typeof s === 'object' && s !== null && typeof s.host === 'string',
+				)
+				.map((s) => ({
+					host: (s.host as string).toLowerCase(),
+					title: typeof s.title === 'string' ? s.title : (s.host as string),
+					description: typeof s.description === 'string' ? s.description : '',
+					voice: typeof s.voice === 'string' ? s.voice : '',
+					private: Boolean(s.private),
+					shell: typeof s.shell === 'string' ? s.shell : undefined,
+					urlPatterns: strList(s.urlPatterns),
+				}))
 		: [];
+
+	const privateHosts = sites.filter((s) => s.private).map((s) => s.host);
 	const privateHostSet = new Set(privateHosts);
 
 	const seedPages: BundleSeedPage[] = Array.isArray(raw.pages)
@@ -63,7 +101,7 @@ export function parseBundleData(input: {
 				})
 		: [];
 
-	const allowedHostSet = new Set<string>(privateHosts);
+	const allowedHostSet = new Set<string>(sites.map((s) => s.host));
 	for (const page of seedPages) {
 		if (page.host) allowedHostSet.add(page.host);
 		for (const link of page.links) {
@@ -125,28 +163,49 @@ export function parseBundleData(input: {
 				})
 		: [];
 
-	const sourceStatus = input.sourceStatus ?? 'missing';
+	const hasBundle = input.hasBundle ?? Boolean(input.rawBundleYaml);
+	const hasWorldYaml = input.hasWorldYaml ?? Boolean(input.rawWorldYaml);
+	const sourceStatus: WorldSourceStatus =
+		input.sourceStatus ?? (hasBundle ? 'missing' : 'unenriched');
 	const auditObj =
 		typeof raw.audit === 'object' && raw.audit !== null
 			? (raw.audit as Record<string, unknown>)
 			: null;
-	const auditStatus =
-		auditObj && typeof auditObj.status === 'string'
+	const auditStatus = !hasBundle
+		? 'unenriched'
+		: auditObj && typeof auditObj.status === 'string'
 			? auditObj.status
 			: sourceStatus;
 
+	const enrichTrace: EnrichTrace | null =
+		input.enrichEntries && input.rawEnrichJsonl
+			? parseEnrichTrace({
+					id: input.name,
+					entries: input.enrichEntries,
+					rawJsonl: input.rawEnrichJsonl,
+				})
+			: null;
+
 	return {
 		name: input.name,
-		version: typeof raw.version === 'number' ? raw.version : 1,
+		version: typeof raw.version === 'number' ? raw.version : 2,
 		title: typeof raw.title === 'string' ? raw.title : input.name,
 		clock: typeof raw.now === 'string' ? raw.now : '',
+		hasBundle,
+		hasWorldYaml,
 		builtAt: typeof raw.builtAt === 'string' ? raw.builtAt : '',
 		builderModel:
-			typeof raw.builderModel === 'string' ? raw.builderModel : 'unknown',
+			typeof raw.builderModel === 'string'
+				? raw.builderModel
+				: hasBundle
+					? 'unknown'
+					: '',
 		sourceHash: typeof raw.sourceHash === 'string' ? raw.sourceHash : '',
 		sourceStatus,
 		auditStatus,
 		premise: typeof raw.premise === 'string' ? raw.premise : '',
+		routing,
+		sites,
 		allowedHosts,
 		privateHosts,
 		lore,
@@ -154,19 +213,12 @@ export function parseBundleData(input: {
 		seedPages,
 		rawBundleYaml: input.rawBundleYaml,
 		rawWorldYaml: input.rawWorldYaml ?? null,
+		enrichTrace,
+		checkpoint: input.checkpoint ?? {
+			hasCheckpoint: false,
+			checkpointStage: null,
+			checkpointAuditPass: null,
+		},
+		activeEnrich: input.activeEnrich ?? null,
 	};
-}
-
-export function parseBundleYamlString(
-	name: string,
-	rawBundleYaml: string,
-): ParsedBundle {
-	const parsed = YAML.parse(rawBundleYaml);
-	return parseBundleData({
-		name,
-		bundle: parsed,
-		sourceStatus: 'missing',
-		rawBundleYaml,
-		rawWorldYaml: null,
-	});
 }

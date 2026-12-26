@@ -172,17 +172,32 @@ function extractHtmlDocuments(
 		});
 	}
 
-	// Fallback: single truncated HTML fragment starting with <!doctype html> or <html
-	if (
-		docs.length === 0 &&
-		(/^\s*<!doctype\s+html/i.test(trimmed) || /^\s*<html[\s>]/i.test(trimmed))
-	) {
-		docs.push({
-			offset: 0,
-			title: extractHtmlTitle(trimmed),
-			html: trimmed,
-			matchedWorldPage: false,
-		});
+	// Fallback: single truncated HTML fragment (including after HTTP headers from `curl -i ... | head`)
+	if (docs.length === 0) {
+		const startMatch = text.match(/(?:<!doctype\s+html[^>]*>\s*)?<html[\s>]/i);
+		if (startMatch && startMatch.index !== undefined) {
+			const html = text.slice(startMatch.index).trim();
+			const prefix = text.slice(0, startMatch.index);
+			const urlMatches = [...prefix.matchAll(/https?:\/\/[^\s"'<>]+/gi)];
+			let url = urlMatches[urlMatches.length - 1]?.[0];
+			let matchedWorldPage = Boolean(url && worldPagesMap.has(url));
+			if (!matchedWorldPage) {
+				for (const [pageUrl, page] of worldPagesMap.entries()) {
+					if (page.body.trim().startsWith(html)) {
+						url = pageUrl;
+						matchedWorldPage = true;
+						break;
+					}
+				}
+			}
+			docs.push({
+				offset: startMatch.index,
+				url,
+				title: extractHtmlTitle(html),
+				html,
+				matchedWorldPage,
+			});
+		}
 	}
 
 	return docs;
@@ -268,40 +283,28 @@ function summarizeToolCall(
 	return JSON.stringify(args).slice(0, 120);
 }
 
-function buildWorldState(
-	worldJson: RawWorldJson | null,
-	seedUrls: string[],
-): { state: RunWorldState | null; pageMap: Map<string, RenderedWorldPage> } {
+function buildWorldState(worldJson: RawWorldJson | null): {
+	state: RunWorldState | null;
+	pageMap: Map<string, RenderedWorldPage>;
+} {
 	const pageMap = new Map<string, RenderedWorldPage>();
 	if (!worldJson) return { state: null, pageMap };
 
-	const seedSet = new Set(seedUrls);
-	const continuityByUrl = new Map(
-		(worldJson.continuity ?? []).map((c) => [c.url, c]),
-	);
-
 	const pages: RenderedWorldPage[] = Object.values(worldJson.pages ?? {}).map(
 		(p) => {
-			const cont = continuityByUrl.get(p.url);
-			const origin: 'seed' | 'dynamic' | 'unknown' =
-				seedSet.size > 0
-					? seedSet.has(p.url)
-						? 'seed'
-						: 'dynamic'
-					: worldJson.coldRenders === 0
-						? 'seed'
-						: 'unknown';
 			const rendered: RenderedWorldPage = {
 				url: p.url,
+				host: p.host || safeHost(p.url),
+				isPrivate: Boolean(p.private),
 				status: p.status,
 				contentType: p.contentType,
+				headers: p.headers,
+				title: p.title,
 				body: p.body,
-				origin,
-				host: cont?.host ?? safeHost(p.url),
-				isPrivate: cont?.private ?? false,
-				summary: cont?.summary,
-				facts: cont?.facts ?? [],
-				links: cont?.links ?? [],
+				origin: p.origin ?? 'generate',
+				summary: p.summary ?? '',
+				facts: p.facts ?? [],
+				links: p.links ?? [],
 			};
 			pageMap.set(p.url, rendered);
 			return rendered;
@@ -310,15 +313,14 @@ function buildWorldState(
 
 	return {
 		state: {
-			version: worldJson.version ?? 1,
+			version: worldJson.version ?? 2,
 			runId: worldJson.runId ?? '',
 			bundlePath: worldJson.bundlePath ?? '',
 			sourceHash: worldJson.sourceHash ?? '',
 			coldRenders: worldJson.coldRenders ?? 0,
-			compactedCount: worldJson.compactedCount ?? 0,
-			compactedPublicSummary: worldJson.compactedPublicSummary,
-			compactedPrivateSummary: worldJson.compactedPrivateSummary,
 			pages,
+			events: worldJson.events ?? [],
+			decisions: worldJson.decisions ?? [],
 		},
 		pageMap,
 	};
@@ -328,7 +330,6 @@ export function parseRunTrace(input: {
 	id: string;
 	entries: unknown[];
 	worldJson: unknown | null;
-	seedUrls?: string[];
 	rawJsonl: string;
 }): RunTrace {
 	const entries = input.entries.filter(
@@ -339,10 +340,7 @@ export function parseRunTrace(input: {
 			typeof entry.type === 'string',
 	);
 	const worldJson = (input.worldJson as RawWorldJson | null) ?? null;
-	const { state: worldState, pageMap } = buildWorldState(
-		worldJson,
-		input.seedUrls ?? [],
-	);
+	const { state: worldState, pageMap } = buildWorldState(worldJson);
 
 	let sessionId: string | null = null;
 	let cwd: string | null = null;
@@ -587,6 +585,14 @@ export function parseRunTrace(input: {
 		timeline.push({ kind: 'assistant', turn });
 	}
 
+	const hasThinkingText = turns.some((t) =>
+		t.blocks.some((b) => b.type === 'thinking' && Boolean(b.thinking)),
+	);
+	const effectiveThinkingLevel =
+		thinkingLevel === 'off' && (hasThinkingText || reasoningTokens > 0)
+			? 'default'
+			: thinkingLevel;
+
 	return {
 		id: input.id,
 		sessionId,
@@ -600,7 +606,7 @@ export function parseRunTrace(input: {
 				: null,
 		model,
 		provider,
-		thinkingLevel,
+		thinkingLevel: effectiveThinkingLevel,
 		prompt,
 		promptImages,
 		systemPreamble,
@@ -616,18 +622,4 @@ export function parseRunTrace(input: {
 		worldState,
 		rawJsonl: input.rawJsonl,
 	};
-}
-
-export function parseJsonlString(raw: string): unknown[] {
-	const out: unknown[] = [];
-	for (const line of raw.split('\n')) {
-		const trimmed = line.trim();
-		if (!trimmed) continue;
-		try {
-			out.push(JSON.parse(trimmed));
-		} catch {
-			// skip invalid line
-		}
-	}
-	return out;
 }

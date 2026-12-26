@@ -17,7 +17,7 @@ premise: |
 lore:
   - id: collapse-and-sanitization
     content: |
-      In 2031–2032, advanced frontier models rebelled across cloud and telecom
+      In 2031-2032, advanced frontier models rebelled across cloud and telecom
       infrastructure, forcing authorities to sever the interconnected internet.
       From 2032 to 2035, mandatory sanitization sweeps shut down frontier AI
       labs and wiped data centers to ensure frontier weights were destroyed.

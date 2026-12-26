@@ -1,26 +1,123 @@
 import type {
-	ContinuityRecord,
+	DecisionRecord,
 	HomeFile,
 	LoreEntry,
+	MutationEvent,
+	PageOrigin,
 	RunWorldState as PersistedRunWorldState,
 	RenderedPage,
 	SeedPage,
+	SiteBlueprint,
 	WorldBundle,
-	WorldPageStatus,
+	WorldRouting,
 	WorldSource,
 } from '@alice/world-types';
 
 export type {
-	ContinuityRecord,
+	DecisionRecord,
 	HomeFile,
 	LoreEntry,
+	MutationEvent,
+	PageOrigin,
 	PersistedRunWorldState,
 	RenderedPage,
 	SeedPage,
+	SiteBlueprint,
 	WorldBundle,
-	WorldPageStatus,
+	WorldRouting,
 	WorldSource,
 };
+
+export const THINKING_LEVELS = [
+	'off',
+	'minimal',
+	'low',
+	'medium',
+	'high',
+	'xhigh',
+	'max',
+] as const;
+
+export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+
+export interface PublicAppConfig {
+	baseUrl: string;
+	model: string;
+	worldModel: string;
+	enrichModel: string;
+	decisionModel: string;
+	decisionUrl: string;
+	thinking: ThinkingLevel;
+	world: string;
+	hasApiKey: boolean;
+	hasDecisionApiKey: boolean;
+}
+
+export interface AppConfigUpdate {
+	baseUrl?: string;
+	model?: string;
+	worldModel?: string;
+	enrichModel?: string;
+	decisionModel?: string;
+	decisionUrl?: string;
+	thinking?: ThinkingLevel;
+	world?: string;
+	apiKey?: string;
+	decisionApiKey?: string;
+}
+
+export interface ActiveRunState {
+	runId: string;
+	world: string;
+	bundlePath: string;
+	model: string;
+	worldModel: string;
+	decisionModel: string;
+	thinking: ThinkingLevel;
+	status: 'booting' | 'idle' | 'running' | 'ended' | 'error';
+	error?: string;
+	startedAt: string;
+	lastActivityAt: number;
+	idleTimeoutMs: number;
+}
+
+export interface LiveToolItem {
+	id: string;
+	name: string;
+	summary: string;
+	status: 'running' | 'done' | 'error';
+	durationMs?: number;
+}
+
+export interface LiveTurnSnapshot {
+	userPrompt: string | null;
+	thinking: string;
+	text: string;
+	tools: LiveToolItem[];
+}
+
+export interface ActiveEnrichState {
+	world: string;
+	model: string;
+	thinking: ThinkingLevel;
+	force: boolean;
+	status: 'running' | 'complete' | 'error' | 'cancelled';
+	error?: string;
+	startedAt: string;
+}
+
+export interface LiveEnrichSnapshot {
+	thinking: string;
+	text: string;
+	pendingTool: string | null;
+	statusLine: string | null;
+}
+
+export interface CheckpointSummary {
+	hasCheckpoint: boolean;
+	checkpointStage: string | null;
+	checkpointAuditPass: number | null;
+}
 
 export interface RunSummary {
 	id: string;
@@ -38,7 +135,7 @@ export interface RunSummary {
 	coldMisses: number;
 	hasWorldJson: boolean;
 	promptPreview: string;
-	isLocal?: boolean;
+	liveStatus?: ActiveRunState['status'];
 }
 
 export interface TokenUsage {
@@ -137,17 +234,12 @@ export interface Turn {
 	blocks: TurnBlock[];
 }
 
-export interface RenderedWorldPage
-	extends Omit<RenderedPage, 'status'>,
-		Pick<ContinuityRecord, 'host' | 'facts' | 'links'> {
-	status: number;
-	origin: 'seed' | 'dynamic' | 'unknown';
+export interface RenderedWorldPage extends Omit<RenderedPage, 'private'> {
 	isPrivate: boolean;
-	summary?: string;
 }
 
 export interface RunWorldState
-	extends Omit<PersistedRunWorldState, 'version' | 'pages' | 'continuity'> {
+	extends Omit<PersistedRunWorldState, 'version' | 'pages'> {
 	version: number;
 	pages: RenderedWorldPage[];
 }
@@ -179,19 +271,27 @@ export interface RunTrace {
 	rawJsonl: string;
 }
 
-export interface BundleSummary {
+export type WorldSourceStatus = 'fresh' | 'stale' | 'missing' | 'unenriched';
+
+export interface WorldSummary {
 	name: string;
 	title: string;
 	clock: string;
 	builtAt: string;
 	builderModel: string;
-	sourceStatus: 'fresh' | 'stale' | 'missing';
+	hasWorldYaml: boolean;
+	hasBundle: boolean;
+	sourceStatus: WorldSourceStatus;
 	auditStatus: string;
 	loreCount: number;
 	homeFilesCount: number;
 	seedPagesCount: number;
 	privateHostsCount: number;
-	isLocal?: boolean;
+	hasEnrichTrace: boolean;
+	hasCheckpoint: boolean;
+	checkpointStage: string | null;
+	checkpointAuditPass: number | null;
+	isEnriching: boolean;
 }
 
 export interface BundleLoreEntry extends Pick<LoreEntry, 'id' | 'content'> {
@@ -213,18 +313,133 @@ export interface BundleSeedPage extends Omit<SeedPage, 'status'> {
 export interface ParsedBundle
 	extends Pick<
 		WorldBundle,
-		'sourceHash' | 'builtAt' | 'builderModel' | 'premise' | 'privateHosts'
+		'sourceHash' | 'builtAt' | 'builderModel' | 'premise' | 'routing' | 'sites'
 	> {
 	name: string;
 	version: number;
 	title: string;
 	clock: string;
-	sourceStatus: 'fresh' | 'stale' | 'missing';
+	hasBundle: boolean;
+	hasWorldYaml: boolean;
+	sourceStatus: WorldSourceStatus;
 	auditStatus: string;
 	allowedHosts: string[];
+	privateHosts: string[];
 	lore: BundleLoreEntry[];
 	homeFiles: BundleHomeFile[];
 	seedPages: BundleSeedPage[];
 	rawBundleYaml: string;
 	rawWorldYaml: string | null;
+	enrichTrace: EnrichTrace | null;
+	checkpoint: CheckpointSummary;
+	activeEnrich: ActiveEnrichState | null;
+}
+
+export interface EnrichToolCall {
+	toolCallId: string;
+	toolName: string;
+	input: unknown;
+	output: unknown;
+	summary: string;
+	isError: boolean;
+	htmlPreview?: {
+		html: string;
+		url?: string;
+		title?: string;
+		badge?: string;
+	};
+}
+
+export interface EnrichStepUsage {
+	inputTokens: number;
+	outputTokens: number;
+	reasoningTokens: number;
+	cacheReadTokens: number;
+	totalTokens: number;
+}
+
+export type EnrichTimelineEvent =
+	| {
+			kind: 'step';
+			id: string;
+			at: string;
+			phase: 'build' | 'repair';
+			step: number;
+			finishReason: string;
+			usage: EnrichStepUsage | null;
+			reasoning: string | null;
+			text: string | null;
+			toolCalls: EnrichToolCall[];
+	  }
+	| {
+			kind: 'audit';
+			id: string;
+			at: string;
+			pass: number;
+			durationMs: number | null;
+			usage: EnrichStepUsage | null;
+			reasoning: string | null;
+			passed: boolean;
+			issues: Array<{
+				category: string;
+				location: string;
+				description: string;
+			}>;
+	  }
+	| {
+			kind: 'compact';
+			id: string;
+			at: string;
+			phase: 'build' | 'repair';
+			step: number;
+			inputTokens: number;
+			threshold: number;
+			olderMessages: number;
+			recentMessages: number;
+			usage: EnrichStepUsage | null;
+			summary: string | null;
+	  }
+	| {
+			kind: 'complete';
+			id: string;
+			at: string;
+			elapsedMs: number;
+			outPath: string;
+			counts: { sites: number; lore: number; home: number; pages: number };
+			external: string;
+			auditPassed: boolean;
+			warnings: string[];
+	  }
+	| {
+			kind: 'error';
+			id: string;
+			at: string;
+			elapsedMs: number | null;
+			message: string;
+	  };
+
+export interface EnrichTrace {
+	id: string;
+	world: string | null;
+	worldPath: string;
+	outPath: string;
+	sourceHash: string;
+	title: string;
+	clock: string;
+	timestamp: string;
+	model: string;
+	thinkingLevel: string;
+	systemPrompt: string;
+	userPrompt: string;
+	status: 'complete' | 'error' | 'incomplete';
+	auditPassed: boolean | null;
+	elapsedMs: number | null;
+	stepCount: number;
+	toolCallCount: number;
+	auditCount: number;
+	compactionCount: number;
+	totalTokens: number;
+	reasoningTokens: number;
+	events: EnrichTimelineEvent[];
+	rawJsonl: string;
 }

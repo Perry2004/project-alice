@@ -1,10 +1,18 @@
 import { STATUS_CODES } from 'node:http';
 import type { VMOptions } from '@earendil-works/gondolin';
-import type { RenderedPage } from '../world/schema.ts';
 
 // Signal Gondolin's HTTP bridge to close the guest TCP connection cleanly
 // without emitting a synthetic HTTP 403 response or touching host DNS/network.
 const GUEST_CLOSED_MARKER = Symbol.for('gondolin.net.guestClosed');
+const ALLOWED_METHODS = new Set([
+	'GET',
+	'HEAD',
+	'POST',
+	'PUT',
+	'PATCH',
+	'DELETE',
+]);
+const MAX_REQUEST_BODY_CHARS = 256 * 1024;
 
 function unreachable(): Error {
 	const error = new Error('unreachable') as Error & Record<symbol, boolean>;
@@ -26,21 +34,35 @@ function normalizedPort(url: URL): string {
 
 function httpResponse(
 	status: number,
-	body: string,
+	body: string | Uint8Array,
 	now: Date,
 	headers?: Record<string, string>,
 ): Response {
-	return new Response(body, {
+	const payload = typeof body === 'string' ? body : new Uint8Array(body).buffer;
+	return new Response(payload, {
 		status,
 		statusText: STATUS_CODES[status],
 		headers: { date: now.toUTCString(), ...headers },
 	});
 }
 
+export interface WorldRequest {
+	method: string;
+	url: URL;
+	headers: Record<string, string>;
+	body?: string;
+}
+
+export interface WorldResponse {
+	status: number;
+	contentType: string;
+	headers?: Record<string, string>;
+	body: string | Uint8Array;
+}
+
 export function gateway(
 	town: {
-		get(url: URL): Promise<RenderedPage | undefined>;
-		hasHost(hostname: string): boolean;
+		handle(request: WorldRequest): Promise<WorldResponse | undefined>;
 		now(): Date;
 	},
 	inference: {
@@ -68,20 +90,40 @@ export function gateway(
 			onRequest: async (request) => {
 				const url = new URL(request.url);
 				if (isInferenceTarget(url)) return inference.handler(request);
-				if (!town.hasHost(url.hostname)) throw unreachable();
-				if (request.method !== 'GET') {
+				const method = request.method.toUpperCase();
+				if (!ALLOWED_METHODS.has(method)) {
 					return httpResponse(405, 'Method Not Allowed', town.now(), {
-						allow: 'GET',
+						allow: 'GET, HEAD, POST, PUT, PATCH, DELETE',
 					});
 				}
+				const headers: Record<string, string> = {};
+				for (const [k, v] of request.headers.entries()) {
+					headers[k.toLowerCase()] = v;
+				}
+				let body: string | undefined;
+				if (method !== 'GET' && method !== 'HEAD') {
+					const raw = await request.text();
+					if (raw.length > 0) {
+						body = raw.slice(0, MAX_REQUEST_BODY_CHARS);
+					}
+				}
 				try {
-					const page = await town.get(url);
-					if (!page) throw unreachable();
-					return httpResponse(page.status, page.body, town.now(), {
-						'content-type': page.contentType,
-					});
+					const result = await town.handle({ method, url, headers, body });
+					if (!result) throw unreachable();
+					return httpResponse(
+						result.status,
+						method === 'HEAD' ? '' : result.body,
+						town.now(),
+						{
+							...result.headers,
+							'content-type': result.contentType,
+						},
+					);
 				} catch (error) {
 					if (isGuestClosedError(error)) throw error;
+					console.error(
+						`[gateway error] ${method} ${url.href}: ${error instanceof Error ? error.message : String(error)}`,
+					);
 					return httpResponse(503, 'Service Unavailable', town.now());
 				}
 			},

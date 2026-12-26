@@ -1,31 +1,41 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
 	AlertCircle,
 	Brain,
 	Clock,
-	FileUp,
+	Globe,
 	Layers,
 	Loader2,
+	Monitor,
 	Moon,
-	Package,
+	Plus,
 	RefreshCw,
 	Search,
+	Settings,
 	Sun,
 	Terminal,
+	Trash2,
 	X,
 } from 'lucide-react';
 import type React from 'react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
 import {
 	Sidebar,
 	SidebarContent,
-	SidebarFooter,
 	SidebarGroup,
 	SidebarGroupContent,
 	SidebarGroupLabel,
@@ -45,285 +55,189 @@ import {
 	TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { BundleView } from './components/BundleView.tsx';
+import { NewRunView } from './components/NewRunView.tsx';
 import { RunView } from './components/RunView.tsx';
+import { SettingsDialog } from './components/SettingsDialog.tsx';
 import {
-	fetchBundleDetail,
-	fetchBundles,
+	deleteRun,
+	fetchConfig,
 	fetchRunDetail,
 	fetchRuns,
+	fetchWorldDetail,
+	fetchWorlds,
 } from './lib/api.ts';
-import { parseBundleYamlString } from './lib/parseBundle.ts';
-import { parseJsonlString, parseRunTrace } from './lib/parseRun.ts';
-import type {
-	BundleSummary,
-	ParsedBundle,
-	RunSummary,
-	RunTrace,
-} from './lib/types.ts';
 import { cn, formatDuration, formatIsoShort } from './lib/utils.ts';
 
+type ThemePreference = 'light' | 'dark' | 'system';
+
+const THEME_STORAGE_KEY = 'alice-viewer-theme';
+const THEME_CYCLE: readonly ThemePreference[] = ['system', 'light', 'dark'];
+
+function getSystemTheme(): 'light' | 'dark' {
+	if (typeof window === 'undefined') return 'light';
+	return window.matchMedia('(prefers-color-scheme: dark)').matches
+		? 'dark'
+		: 'light';
+}
+
+function getInitialTheme(): ThemePreference {
+	if (typeof window === 'undefined') return 'system';
+	const saved = localStorage.getItem(THEME_STORAGE_KEY);
+	if (saved === 'light' || saved === 'dark' || saved === 'system') {
+		return saved;
+	}
+	return 'system';
+}
+
+function applyResolvedTheme(resolved: 'light' | 'dark') {
+	const root = document.documentElement;
+	root.classList.remove('light', 'dark');
+	root.classList.add(resolved);
+}
+
 export function App() {
-	const [dark, setDark] = useState<boolean>(() => {
-		if (typeof window === 'undefined') return false;
-		return localStorage.getItem('alice-viewer-theme') === 'dark';
+	const queryClient = useQueryClient();
+
+	const [theme, setTheme] = useState<ThemePreference>(getInitialTheme);
+	const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>(() => {
+		const initial = getInitialTheme();
+		return initial === 'system' ? getSystemTheme() : initial;
 	});
 
-	const [mode, setMode] = useState<'runs' | 'bundles'>('runs');
-	const [runs, setRuns] = useState<RunSummary[]>([]);
-	const [bundles, setBundles] = useState<BundleSummary[]>([]);
-	const [localRuns, setLocalRuns] = useState<Map<string, RunTrace>>(new Map());
-	const [localBundles, setLocalBundles] = useState<Map<string, ParsedBundle>>(
-		new Map(),
+	const [mode, setMode] = useState<'runs' | 'worlds'>('runs');
+	const [composingNewRun, setComposingNewRun] = useState(false);
+	const [newRunInitialWorld, setNewRunInitialWorld] = useState<string | null>(
+		null,
+	);
+	const [settingsOpen, setSettingsOpen] = useState(false);
+	const [pendingDeleteRunId, setPendingDeleteRunId] = useState<string | null>(
+		null,
 	);
 
 	const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
-	const [selectedBundleName, setSelectedBundleName] = useState<string | null>(
+	const [selectedWorldName, setSelectedWorldName] = useState<string | null>(
 		null,
 	);
-	const [activeTrace, setActiveTrace] = useState<RunTrace | null>(null);
-	const [activeBundle, setActiveBundle] = useState<ParsedBundle | null>(null);
 
 	const [search, setSearch] = useState('');
 	const [worldFilter, setWorldFilter] = useState<string | null>(null);
-	const [loadingList, setLoadingList] = useState(true);
-	const [loadingDetail, setLoadingDetail] = useState(false);
-	const [error, setError] = useState<string | null>(null);
-	const [dragging, setDragging] = useState(false);
-
-	const fileInputRef = useRef<HTMLInputElement>(null);
 
 	useEffect(() => {
-		document.documentElement.classList.toggle('dark', dark);
-		localStorage.setItem('alice-viewer-theme', dark ? 'dark' : 'light');
-	}, [dark]);
-
-	const loadLists = useCallback(async () => {
-		setLoadingList(true);
-		setError(null);
-		try {
-			const [runsData, bundlesData] = await Promise.all([
-				fetchRuns(),
-				fetchBundles(),
-			]);
-			setRuns((prev) => {
-				const localOnly = prev.filter((r) => r.isLocal);
-				return [
-					...localOnly,
-					...runsData.filter(
-						(r) => !localOnly.some((local) => local.id === r.id),
-					),
-				];
-			});
-			setBundles((prev) => {
-				const localOnly = prev.filter((b) => b.isLocal);
-				return [
-					...localOnly,
-					...bundlesData.filter(
-						(b) => !localOnly.some((local) => local.name === b.name),
-					),
-				];
-			});
-
-			setSelectedRunId((cur) => cur ?? runsData[0]?.id ?? null);
-			setSelectedBundleName((cur) => cur ?? bundlesData[0]?.name ?? null);
-		} catch (err) {
-			setError(err instanceof Error ? err.message : 'Failed to load data');
-		} finally {
-			setLoadingList(false);
-		}
-	}, []);
+		localStorage.setItem(THEME_STORAGE_KEY, theme);
+		const resolved = theme === 'system' ? getSystemTheme() : theme;
+		setResolvedTheme(resolved);
+		applyResolvedTheme(resolved);
+	}, [theme]);
 
 	useEffect(() => {
-		void loadLists();
-	}, [loadLists]);
-
-	useEffect(() => {
-		if (mode !== 'runs' || loadingList) return;
-		setLoadingDetail(false);
-		setActiveTrace(null);
-		if (!selectedRunId) return;
-		const local = localRuns.get(selectedRunId);
-		if (local) {
-			setActiveTrace(local);
-			setError(null);
-			return;
-		}
-		let cancelled = false;
-		setLoadingDetail(true);
-		setError(null);
-		fetchRunDetail(selectedRunId)
-			.then((trace) => {
-				if (!cancelled) setActiveTrace(trace);
-			})
-			.catch((err) => {
-				if (!cancelled)
-					setError(err instanceof Error ? err.message : 'Failed to load run');
-			})
-			.finally(() => {
-				if (!cancelled) setLoadingDetail(false);
-			});
-		return () => {
-			cancelled = true;
-		};
-	}, [mode, selectedRunId, localRuns, loadingList]);
-
-	useEffect(() => {
-		if (mode !== 'bundles' || loadingList) return;
-		setLoadingDetail(false);
-		setActiveBundle(null);
-		if (!selectedBundleName) return;
-		const local = localBundles.get(selectedBundleName);
-		if (local) {
-			setActiveBundle(local);
-			setError(null);
-			return;
-		}
-		let cancelled = false;
-		setLoadingDetail(true);
-		setError(null);
-		fetchBundleDetail(selectedBundleName)
-			.then((bundle) => {
-				if (!cancelled) setActiveBundle(bundle);
-			})
-			.catch((err) => {
-				if (!cancelled)
-					setError(
-						err instanceof Error ? err.message : 'Failed to load bundle',
-					);
-			})
-			.finally(() => {
-				if (!cancelled) setLoadingDetail(false);
-			});
-		return () => {
-			cancelled = true;
-		};
-	}, [mode, selectedBundleName, localBundles, loadingList]);
-
-	const handleLocalFiles = useCallback(async (fileList: FileList) => {
-		const files = Array.from(fileList);
-		if (files.length === 0) return;
-		setError(null);
-
-		try {
-			let jsonlFile: { name: string; text: string } | null = null;
-			let worldJsonData: unknown = null;
-			const bundleFiles: Array<{ name: string; text: string }> = [];
-
-			for (const file of files) {
-				const text = await file.text();
-				if (file.name.endsWith('.jsonl')) {
-					jsonlFile = { name: file.name, text };
-				} else if (
-					file.name.endsWith('.world.json') ||
-					file.name.endsWith('.json')
-				) {
-					worldJsonData = JSON.parse(text);
-				} else if (file.name.endsWith('.yaml') || file.name.endsWith('.yml')) {
-					bundleFiles.push({ name: file.name, text });
-				}
-			}
-
-			if (jsonlFile) {
-				const id = jsonlFile.name.replace(/\.jsonl$/i, '');
-				const entries = parseJsonlString(jsonlFile.text);
-				const trace = parseRunTrace({
-					id,
-					entries,
-					worldJson: worldJsonData,
-					rawJsonl: jsonlFile.text,
-				});
-				const summary: RunSummary = {
-					id: trace.id,
-					world: trace.world,
-					timestamp: trace.hostTimestamp ?? trace.guestClock ?? '',
-					guestClock: trace.guestClock,
-					model: trace.model,
-					thinkingLevel: trace.thinkingLevel,
-					hasThinkingText: trace.turns.some((t) =>
-						t.blocks.some((b) => b.type === 'thinking' && Boolean(b.thinking)),
-					),
-					guestDurationMs: trace.guestDurationMs,
-					turnCount: trace.turns.length,
-					toolCallCount: trace.toolCallCount,
-					totalTokens: trace.totalTokens,
-					reasoningTokens: trace.reasoningTokens,
-					coldMisses: trace.coldMisses,
-					hasWorldJson: Boolean(trace.worldState),
-					promptPreview: trace.prompt.slice(0, 180),
-					isLocal: true,
-				};
-				setLocalRuns((prev) => new Map(prev).set(id, trace));
-				setRuns((prev) => [summary, ...prev.filter((r) => r.id !== id)]);
-				setMode('runs');
-				setSelectedRunId(id);
-				setActiveTrace(trace);
-			} else if (bundleFiles.length > 0 && bundleFiles[0]) {
-				const bf = bundleFiles[0];
-				const name = bf.name
-					.replace(/\.bundle\.ya?ml$/i, '')
-					.replace(/\.ya?ml$/i, '');
-				const parsed = parseBundleYamlString(name, bf.text);
-				const summary: BundleSummary = {
-					name: parsed.name,
-					title: parsed.title,
-					clock: parsed.clock,
-					builtAt: parsed.builtAt,
-					builderModel: parsed.builderModel,
-					sourceStatus: parsed.sourceStatus,
-					auditStatus: parsed.auditStatus,
-					loreCount: parsed.lore.length,
-					homeFilesCount: parsed.homeFiles.length,
-					seedPagesCount: parsed.seedPages.length,
-					privateHostsCount: parsed.privateHosts.length,
-					isLocal: true,
-				};
-				setLocalBundles((prev) => new Map(prev).set(name, parsed));
-				setBundles((prev) => [summary, ...prev.filter((b) => b.name !== name)]);
-				setMode('bundles');
-				setSelectedBundleName(name);
-				setActiveBundle(parsed);
-			}
-		} catch (err) {
-			setError(
-				err instanceof Error ? err.message : 'Failed to parse dropped file',
-			);
-		}
-	}, []);
-
-	useEffect(() => {
-		let dragDepth = 0;
-		const onDragEnter = (e: DragEvent) => {
-			e.preventDefault();
-			dragDepth += 1;
-			setDragging(true);
-		};
-		const onDragOver = (e: DragEvent) => {
-			e.preventDefault();
-		};
-		const onDragLeave = (e: DragEvent) => {
-			e.preventDefault();
-			dragDepth = Math.max(0, dragDepth - 1);
-			if (dragDepth === 0) setDragging(false);
-		};
-		const onDrop = (e: DragEvent) => {
-			e.preventDefault();
-			dragDepth = 0;
-			setDragging(false);
-			if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
-				void handleLocalFiles(e.dataTransfer.files);
+		const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+		const handleChange = () => {
+			if (theme === 'system') {
+				const resolved = getSystemTheme();
+				setResolvedTheme(resolved);
+				applyResolvedTheme(resolved);
 			}
 		};
-		window.addEventListener('dragenter', onDragEnter);
-		window.addEventListener('dragover', onDragOver);
-		window.addEventListener('dragleave', onDragLeave);
-		window.addEventListener('drop', onDrop);
-		return () => {
-			window.removeEventListener('dragenter', onDragEnter);
-			window.removeEventListener('dragover', onDragOver);
-			window.removeEventListener('dragleave', onDragLeave);
-			window.removeEventListener('drop', onDrop);
-		};
-	}, [handleLocalFiles]);
+		mediaQuery.addEventListener('change', handleChange);
+		return () => mediaQuery.removeEventListener('change', handleChange);
+	}, [theme]);
+
+	const nextTheme =
+		THEME_CYCLE[(THEME_CYCLE.indexOf(theme) + 1) % THEME_CYCLE.length] ??
+		'system';
+
+	const configQuery = useQuery({
+		queryKey: ['config'],
+		queryFn: fetchConfig,
+	});
+
+	const runsQuery = useQuery({
+		queryKey: ['runs'],
+		queryFn: fetchRuns,
+	});
+
+	const worldsQuery = useQuery({
+		queryKey: ['worlds'],
+		queryFn: fetchWorlds,
+	});
+
+	const runs = runsQuery.data?.runs ?? [];
+	const activeRun = runsQuery.data?.activeRun ?? null;
+	const worlds = worldsQuery.data?.worlds ?? [];
+	const activeEnrich = worldsQuery.data?.activeEnrich ?? null;
+
+	useEffect(() => {
+		if (!selectedRunId && !composingNewRun && runs.length > 0) {
+			setSelectedRunId(runs[0]?.id ?? null);
+		}
+	}, [selectedRunId, composingNewRun, runs]);
+
+	useEffect(() => {
+		if (!selectedWorldName && worlds.length > 0) {
+			setSelectedWorldName(worlds[0]?.name ?? null);
+		}
+	}, [selectedWorldName, worlds]);
+
+	const runDetailQuery = useQuery({
+		queryKey: ['run', selectedRunId],
+		queryFn: () => fetchRunDetail(selectedRunId ?? ''),
+		enabled: mode === 'runs' && !composingNewRun && Boolean(selectedRunId),
+	});
+
+	const worldDetailQuery = useQuery({
+		queryKey: ['world', selectedWorldName],
+		queryFn: () => fetchWorldDetail(selectedWorldName ?? ''),
+		enabled: mode === 'worlds' && Boolean(selectedWorldName),
+	});
+
+	const activeTrace = runDetailQuery.data?.trace ?? null;
+	const activeRunForView =
+		runDetailQuery.data?.activeRun ??
+		(activeRun?.runId === selectedRunId ? activeRun : null);
+	const activeWorld = worldDetailQuery.data ?? null;
+
+	const handleReload = useCallback(() => {
+		void queryClient.invalidateQueries({ queryKey: ['runs'] });
+		void queryClient.invalidateQueries({ queryKey: ['worlds'] });
+		void queryClient.invalidateQueries({ queryKey: ['config'] });
+		if (selectedRunId) {
+			void queryClient.invalidateQueries({ queryKey: ['run', selectedRunId] });
+		}
+		if (selectedWorldName) {
+			void queryClient.invalidateQueries({
+				queryKey: ['world', selectedWorldName],
+			});
+		}
+	}, [queryClient, selectedRunId, selectedWorldName]);
+
+	const handleRunUpdated = useCallback(() => {
+		void queryClient.invalidateQueries({ queryKey: ['runs'] });
+		if (selectedRunId) {
+			void queryClient.invalidateQueries({ queryKey: ['run', selectedRunId] });
+		}
+	}, [queryClient, selectedRunId]);
+
+	const handleWorldUpdated = useCallback(() => {
+		void queryClient.invalidateQueries({ queryKey: ['worlds'] });
+		if (selectedWorldName) {
+			void queryClient.invalidateQueries({
+				queryKey: ['world', selectedWorldName],
+			});
+		}
+	}, [queryClient, selectedWorldName]);
+
+	const deleteRunMutation = useMutation({
+		mutationFn: (runId: string) => deleteRun(runId),
+		onSuccess: (_data, deletedId) => {
+			queryClient.removeQueries({ queryKey: ['run', deletedId] });
+			void queryClient.invalidateQueries({ queryKey: ['runs'] });
+			setPendingDeleteRunId(null);
+			if (selectedRunId === deletedId) {
+				const next = runs.find((r) => r.id !== deletedId);
+				setSelectedRunId(next?.id ?? null);
+			}
+		},
+	});
 
 	const q = search.trim().toLowerCase();
 	const filteredRuns = runs.filter((run) => {
@@ -336,14 +250,49 @@ export function App() {
 			run.promptPreview.toLowerCase().includes(q)
 		);
 	});
-	const filteredBundles = bundles.filter((b) => {
+	const filteredWorlds = worlds.filter((w) => {
 		if (!q) return true;
 		return (
-			b.name.toLowerCase().includes(q) ||
-			b.title.toLowerCase().includes(q) ||
-			b.builderModel.toLowerCase().includes(q)
+			w.name.toLowerCase().includes(q) ||
+			w.title.toLowerCase().includes(q) ||
+			w.builderModel.toLowerCase().includes(q)
 		);
 	});
+
+	const hasLiveRun =
+		activeRun !== null &&
+		activeRun.status !== 'ended' &&
+		activeRun.status !== 'error';
+	const hasLiveEnrich =
+		activeEnrich !== null && activeEnrich.status === 'running';
+
+	const listLoading = runsQuery.isFetching || worldsQuery.isFetching;
+	const detailLoading =
+		(mode === 'runs' &&
+			!composingNewRun &&
+			runDetailQuery.isPending &&
+			Boolean(selectedRunId)) ||
+		(mode === 'worlds' &&
+			worldDetailQuery.isPending &&
+			Boolean(selectedWorldName));
+
+	const activeError =
+		(runsQuery.error instanceof Error ? runsQuery.error.message : null) ??
+		(worldsQuery.error instanceof Error ? worldsQuery.error.message : null) ??
+		(mode === 'runs' &&
+		!composingNewRun &&
+		runDetailQuery.error instanceof Error
+			? runDetailQuery.error.message
+			: null) ??
+		(mode === 'worlds' && worldDetailQuery.error instanceof Error
+			? worldDetailQuery.error.message
+			: null);
+
+	const openNewRun = (worldName: string | null = null) => {
+		setMode('runs');
+		setNewRunInitialWorld(worldName);
+		setComposingNewRun(true);
+	};
 
 	return (
 		<TooltipProvider>
@@ -364,7 +313,7 @@ export function App() {
 											ALICE
 										</div>
 										<div className="text-xs text-muted-foreground mt-0.5 truncate">
-											Trace & Bundle Viewer
+											World & Agent Studio
 										</div>
 									</div>
 								</div>
@@ -375,13 +324,28 @@ export function App() {
 												<Button
 													variant="ghost"
 													size="icon-sm"
-													onClick={() => void loadLists()}
+													onClick={() => setSettingsOpen(true)}
+													aria-label="Settings"
+												/>
+											}
+										>
+											<Settings className="size-4" />
+										</TooltipTrigger>
+										<TooltipContent>Settings (.env)</TooltipContent>
+									</Tooltip>
+									<Tooltip>
+										<TooltipTrigger
+											render={
+												<Button
+													variant="ghost"
+													size="icon-sm"
+													onClick={handleReload}
 													aria-label="Reload from disk"
 												/>
 											}
 										>
 											<RefreshCw
-												className={cn('size-4', loadingList && 'animate-spin')}
+												className={cn('size-4', listLoading && 'animate-spin')}
 											/>
 										</TooltipTrigger>
 										<TooltipContent>Reload from disk</TooltipContent>
@@ -392,19 +356,25 @@ export function App() {
 												<Button
 													variant="ghost"
 													size="icon-sm"
-													onClick={() => setDark((d) => !d)}
-													aria-label="Toggle theme"
+													onClick={() => setTheme(nextTheme)}
+													aria-label={`Theme: ${theme}. Switch to ${nextTheme} mode`}
 												/>
 											}
 										>
-											{dark ? (
-												<Sun className="size-4" />
-											) : (
+											{theme === 'system' ? (
+												<Monitor className="size-4" />
+											) : theme === 'dark' ? (
 												<Moon className="size-4" />
+											) : (
+												<Sun className="size-4" />
 											)}
 										</TooltipTrigger>
 										<TooltipContent>
-											{dark ? 'Switch to light mode' : 'Switch to dark mode'}
+											{theme === 'system'
+												? `Theme: System (${resolvedTheme}) · Switch to light`
+												: theme === 'light'
+													? 'Theme: Light · Switch to dark'
+													: 'Theme: Dark · Switch to system'}
 										</TooltipContent>
 									</Tooltip>
 								</div>
@@ -412,25 +382,46 @@ export function App() {
 
 							<Tabs
 								value={mode}
-								onValueChange={(v) => setMode(v as 'runs' | 'bundles')}
+								onValueChange={(v) => {
+									setMode(v as 'runs' | 'worlds');
+									if (v === 'worlds') setComposingNewRun(false);
+								}}
 							>
 								<TabsList className="w-full grid grid-cols-2">
-									<TabsTrigger value="runs">
+									<TabsTrigger value="runs" className="gap-1.5">
 										<Terminal className="size-3.5" />
 										Runs
+										{hasLiveRun && (
+											<span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
+										)}
 										<span className="font-mono text-xs text-muted-foreground">
 											{runs.length}
 										</span>
 									</TabsTrigger>
-									<TabsTrigger value="bundles">
-										<Package className="size-3.5" />
-										Bundles
+									<TabsTrigger value="worlds" className="gap-1.5">
+										<Globe className="size-3.5" />
+										Worlds
+										{hasLiveEnrich && (
+											<span className="size-1.5 rounded-full bg-amber-500 animate-pulse" />
+										)}
 										<span className="font-mono text-xs text-muted-foreground">
-											{bundles.length}
+											{worlds.length}
 										</span>
 									</TabsTrigger>
 								</TabsList>
 							</Tabs>
+
+							{mode === 'runs' && (
+								<Button
+									size="sm"
+									className="w-full"
+									variant={composingNewRun ? 'secondary' : 'default'}
+									onClick={() => openNewRun(worldFilter)}
+								>
+									<Plus className="size-4" />
+									New Run
+								</Button>
+							)}
 
 							<div className="relative">
 								<Search className="size-4 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -438,7 +429,7 @@ export function App() {
 									value={search}
 									onChange={(e) => setSearch(e.target.value)}
 									placeholder={
-										mode === 'runs' ? 'Filter runs...' : 'Filter bundles...'
+										mode === 'runs' ? 'Filter runs...' : 'Filter worlds...'
 									}
 									className="pl-8 pr-8"
 								/>
@@ -480,39 +471,57 @@ export function App() {
 									<SidebarGroupLabel>
 										{mode === 'runs'
 											? `Runs (${filteredRuns.length})`
-											: `Bundles (${filteredBundles.length})`}
+											: `Worlds (${filteredWorlds.length})`}
 									</SidebarGroupLabel>
 									<SidebarGroupContent>
 										<SidebarMenu>
 											{mode === 'runs' ? (
 												filteredRuns.length === 0 ? (
 													<div className="px-2 py-8 text-center text-xs text-muted-foreground">
-														No runs match the current filter.
+														No runs yet. Click <strong>New Run</strong> to start
+														one.
 													</div>
 												) : (
 													filteredRuns.map((run) => {
-														const active = run.id === selectedRunId;
+														const active =
+															!composingNewRun && run.id === selectedRunId;
 														return (
-															<SidebarMenuItem key={run.id}>
+															<SidebarMenuItem
+																key={run.id}
+																className="group/run relative"
+															>
 																<SidebarMenuButton
 																	isActive={active}
 																	onClick={() => {
 																		setMode('runs');
+																		setComposingNewRun(false);
 																		setSelectedRunId(run.id);
 																	}}
 																	className="h-auto flex-col items-stretch gap-1 py-2.5 px-2.5"
 																>
 																	<div className="flex items-center justify-between gap-2 w-full">
-																		<span className="text-sm font-medium truncate">
-																			{run.world ?? 'Standalone Run'}
+																		<span className="flex items-center gap-1.5 text-sm font-medium truncate">
+																			{run.liveStatus && (
+																				<span
+																					className={cn(
+																						'size-2 rounded-full shrink-0',
+																						run.liveStatus === 'idle'
+																							? 'bg-emerald-500'
+																							: 'bg-amber-500 animate-pulse',
+																					)}
+																				/>
+																			)}
+																			<span className="truncate">
+																				{run.world ?? 'Standalone Run'}
+																			</span>
 																		</span>
 																		<div className="flex items-center gap-1 shrink-0">
-																			{run.isLocal && (
+																			{run.liveStatus && (
 																				<Badge
-																					variant="outline"
-																					className="font-mono text-[10px]"
+																					variant="secondary"
+																					className="font-mono text-[10px] capitalize"
 																				>
-																					local
+																					{run.liveStatus}
 																				</Badge>
 																			)}
 																			{(run.hasThinkingText ||
@@ -522,11 +531,6 @@ export function App() {
 																						run.hasThinkingText
 																							? 'secondary'
 																							: 'outline'
-																					}
-																					title={
-																						run.hasThinkingText
-																							? `Thinking (${run.thinkingLevel}) with CoT text`
-																							: `Thinking (${run.thinkingLevel}) — ${run.reasoningTokens} reasoning tokens`
 																					}
 																				>
 																					<Brain className="size-3" />
@@ -557,52 +561,89 @@ export function App() {
 																		<span>{run.toolCallCount} tools</span>
 																	</div>
 																</SidebarMenuButton>
+																{!run.liveStatus && (
+																	<Button
+																		variant="ghost"
+																		size="icon-xs"
+																		onClick={(e) => {
+																			e.stopPropagation();
+																			setPendingDeleteRunId(run.id);
+																		}}
+																		aria-label={`Delete run ${run.id}`}
+																		title="Delete run trace"
+																		className="absolute right-1.5 bottom-1.5 opacity-0 group-hover/run:opacity-100 focus:opacity-100 text-muted-foreground hover:text-destructive bg-sidebar/80"
+																	>
+																		<Trash2 className="size-3.5" />
+																	</Button>
+																)}
 															</SidebarMenuItem>
 														);
 													})
 												)
-											) : filteredBundles.length === 0 ? (
+											) : filteredWorlds.length === 0 ? (
 												<div className="px-2 py-8 text-center text-xs text-muted-foreground">
-													No bundles match the current filter.
+													No worlds match the current filter.
 												</div>
 											) : (
-												filteredBundles.map((bundle) => {
-													const active = bundle.name === selectedBundleName;
+												filteredWorlds.map((world) => {
+													const active = world.name === selectedWorldName;
 													return (
-														<SidebarMenuItem key={bundle.name}>
+														<SidebarMenuItem key={world.name}>
 															<SidebarMenuButton
 																isActive={active}
 																onClick={() => {
-																	setMode('bundles');
-																	setSelectedBundleName(bundle.name);
+																	setMode('worlds');
+																	setComposingNewRun(false);
+																	setSelectedWorldName(world.name);
 																}}
 																className="h-auto flex-col items-stretch gap-1 py-2.5 px-2.5"
 															>
 																<div className="flex items-center justify-between gap-2 w-full">
-																	<span className="text-sm font-medium truncate">
-																		{bundle.title}
+																	<span className="flex items-center gap-1.5 text-sm font-medium truncate">
+																		{world.isEnriching && (
+																			<span className="size-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
+																		)}
+																		<span className="truncate">
+																			{world.title}
+																		</span>
 																	</span>
 																	<Badge
 																		variant={
-																			bundle.sourceStatus === 'fresh'
-																				? 'secondary'
-																				: 'outline'
+																			world.isEnriching
+																				? 'default'
+																				: world.sourceStatus === 'fresh'
+																					? 'secondary'
+																					: 'outline'
 																		}
 																		className="capitalize shrink-0"
 																	>
-																		{bundle.auditStatus}
+																		{world.isEnriching
+																			? 'enriching'
+																			: world.auditStatus}
 																	</Badge>
 																</div>
 																<div className="text-xs font-mono text-muted-foreground truncate">
-																	{bundle.name}
+																	{world.name}
 																</div>
-																<div className="text-[11px] font-mono text-muted-foreground">
-																	{formatIsoShort(bundle.clock)}
-																</div>
-																<div className="flex items-center gap-2.5 text-[11px] text-muted-foreground font-mono">
-																	<span>{bundle.seedPagesCount} pages</span>
-																	<span>{bundle.homeFilesCount} files</span>
-																	<span>{bundle.loreCount} lore</span>
+																{world.clock && (
+																	<div className="text-[11px] font-mono text-muted-foreground">
+																		{formatIsoShort(world.clock)}
+																	</div>
+																)}
+																<div className="flex items-center flex-wrap gap-x-2.5 gap-y-0.5 text-[11px] text-muted-foreground font-mono">
+																	{world.hasBundle ? (
+																		<>
+																			<span>{world.seedPagesCount} pages</span>
+																			<span>{world.homeFilesCount} files</span>
+																			<span>{world.loreCount} lore</span>
+																		</>
+																	) : (
+																		<span>{world.loreCount} seed lore</span>
+																	)}
+																	{world.hasCheckpoint && (
+																		<span>checkpoint</span>
+																	)}
+																	{world.hasEnrichTrace && <span>trace</span>}
 																</div>
 															</SidebarMenuButton>
 														</SidebarMenuItem>
@@ -614,30 +655,6 @@ export function App() {
 								</SidebarGroup>
 							</ScrollArea>
 						</SidebarContent>
-
-						<SidebarFooter className="p-3 border-t">
-							<input
-								ref={fileInputRef}
-								type="file"
-								multiple
-								accept=".jsonl,.json,.yaml,.yml"
-								className="hidden"
-								onChange={(e) => {
-									if (e.target.files && e.target.files.length > 0) {
-										void handleLocalFiles(e.target.files);
-										e.target.value = '';
-									}
-								}}
-							/>
-							<Button
-								variant="outline"
-								className="w-full"
-								onClick={() => fileInputRef.current?.click()}
-							>
-								<FileUp className="size-4" />
-								Open or drop local file
-							</Button>
-						</SidebarFooter>
 					</Sidebar>
 
 					<SidebarInset className="min-w-0 h-full overflow-hidden flex flex-col">
@@ -646,71 +663,162 @@ export function App() {
 							<Separator orientation="vertical" className="h-4" />
 							<span className="text-sm text-muted-foreground font-mono truncate">
 								{mode === 'runs'
-									? (selectedRunId ?? 'Runs')
-									: (selectedBundleName ?? 'Bundles')}
+									? composingNewRun
+										? 'New Run'
+										: (selectedRunId ?? 'Runs')
+									: (selectedWorldName ?? 'Worlds')}
 							</span>
 						</header>
 
 						<div className="flex-1 min-h-0 overflow-hidden">
-							{error && (
+							{activeError && (
 								<div className="max-w-4xl mx-auto px-6 pt-6">
 									<Alert variant="destructive">
 										<AlertCircle className="size-4" />
-										<AlertDescription>{error}</AlertDescription>
+										<AlertDescription>{activeError}</AlertDescription>
 									</Alert>
 								</div>
 							)}
 
-							{loadingDetail ? (
+							{mode === 'runs' && composingNewRun ? (
+								<NewRunView
+									worlds={worlds}
+									config={configQuery.data}
+									initialWorld={newRunInitialWorld}
+									activeRun={activeRun}
+									onRunStarted={(runId) => {
+										setComposingNewRun(false);
+										setSelectedRunId(runId);
+									}}
+									onOpenActiveRun={(runId) => {
+										setComposingNewRun(false);
+										setSelectedRunId(runId);
+									}}
+									onGoToWorlds={() => {
+										setComposingNewRun(false);
+										setMode('worlds');
+									}}
+								/>
+							) : detailLoading ? (
 								<div className="h-full flex items-center justify-center text-sm text-muted-foreground gap-2">
 									<Loader2 className="size-4 animate-spin" />
 									<span>Loading...</span>
 								</div>
-							) : mode === 'runs' ? (
-								activeTrace ? (
-									<RunView
-										trace={activeTrace}
-										onOpenBundle={(worldName) => {
-											setMode('bundles');
-											setSelectedBundleName(worldName);
-										}}
-									/>
-								) : (
-									<div className="h-full flex items-center justify-center text-sm text-muted-foreground">
-										Select a run from the sidebar or drop a{' '}
-										<code className="font-mono mx-1">.jsonl</code> file.
-									</div>
-								)
-							) : activeBundle ? (
+							) : mode === 'runs' && activeTrace ? (
+								<RunView
+									trace={activeTrace}
+									activeRun={activeRunForView}
+									onOpenBundle={(worldName) => {
+										setMode('worlds');
+										setComposingNewRun(false);
+										setSelectedWorldName(worldName);
+									}}
+									onRunUpdated={handleRunUpdated}
+									onDeleteRun={(runId) => setPendingDeleteRunId(runId)}
+								/>
+							) : mode === 'worlds' && activeWorld ? (
 								<BundleView
-									bundle={activeBundle}
+									bundle={activeWorld}
+									config={configQuery.data}
+									activeEnrich={activeEnrich}
 									onViewRunsForWorld={(worldName) => {
 										setWorldFilter(worldName);
 										setMode('runs');
-										const match = runs.find((r) => r.world === worldName);
-										if (match) setSelectedRunId(match.id);
+										setComposingNewRun(false);
+										const firstMatching = runs.find(
+											(r) => r.world === worldName,
+										);
+										if (firstMatching) setSelectedRunId(firstMatching.id);
 									}}
+									onStartRunForWorld={(worldName) => openNewRun(worldName)}
+									onWorldUpdated={handleWorldUpdated}
 								/>
 							) : (
-								<div className="h-full flex items-center justify-center text-sm text-muted-foreground">
-									Select a bundle from the sidebar or drop a{' '}
-									<code className="font-mono mx-1">.bundle.yaml</code> file.
+								<div className="h-full flex flex-col items-center justify-center p-8 text-center text-muted-foreground gap-4">
+									<p className="text-sm">
+										{mode === 'runs'
+											? 'Select a run or start a new one.'
+											: 'Select a world from the sidebar.'}
+									</p>
+									{mode === 'runs' && (
+										<Button onClick={() => openNewRun(worldFilter)}>
+											<Plus className="size-4" />
+											New Run
+										</Button>
+									)}
 								</div>
 							)}
 						</div>
 					</SidebarInset>
 				</SidebarProvider>
 
-				{dragging && (
-					<div className="fixed inset-0 z-50 bg-background/80 backdrop-blur-xs flex items-center justify-center pointer-events-none">
-						<Card className="border-2 border-dashed px-8 py-6 text-center shadow-lg">
-							<FileUp className="size-8 mx-auto text-muted-foreground" />
-							<div className="text-sm font-medium mt-2">
-								Drop .jsonl, .world.json, or .bundle.yaml
-							</div>
-						</Card>
-					</div>
-				)}
+				<SettingsDialog
+					open={settingsOpen}
+					onOpenChange={setSettingsOpen}
+					config={configQuery.data}
+					worlds={worlds}
+				/>
+
+				<Dialog
+					open={pendingDeleteRunId !== null}
+					onOpenChange={(open) => {
+						if (!open && !deleteRunMutation.isPending) {
+							setPendingDeleteRunId(null);
+							deleteRunMutation.reset();
+						}
+					}}
+				>
+					<DialogContent className="sm:max-w-md">
+						<DialogHeader>
+							<DialogTitle>Delete run trace?</DialogTitle>
+							<DialogDescription>
+								This permanently deletes{' '}
+								<code className="font-mono text-xs">
+									{pendingDeleteRunId}.jsonl
+								</code>{' '}
+								and its paired{' '}
+								<code className="font-mono text-xs">.world.json</code> file from
+								disk.
+							</DialogDescription>
+						</DialogHeader>
+						{deleteRunMutation.isError && (
+							<Alert variant="destructive">
+								<AlertCircle className="size-4" />
+								<AlertDescription>
+									{deleteRunMutation.error instanceof Error
+										? deleteRunMutation.error.message
+										: String(deleteRunMutation.error)}
+								</AlertDescription>
+							</Alert>
+						)}
+						<DialogFooter>
+							<Button
+								variant="outline"
+								disabled={deleteRunMutation.isPending}
+								onClick={() => {
+									setPendingDeleteRunId(null);
+									deleteRunMutation.reset();
+								}}
+							>
+								Cancel
+							</Button>
+							<Button
+								variant="destructive"
+								disabled={deleteRunMutation.isPending || !pendingDeleteRunId}
+								onClick={() => {
+									if (pendingDeleteRunId) {
+										deleteRunMutation.mutate(pendingDeleteRunId);
+									}
+								}}
+							>
+								{deleteRunMutation.isPending && (
+									<Loader2 className="mr-1.5 size-3.5 animate-spin" />
+								)}
+								Delete
+							</Button>
+						</DialogFooter>
+					</DialogContent>
+				</Dialog>
 			</div>
 		</TooltipProvider>
 	);

@@ -4,6 +4,9 @@ import type { VM } from '@earendil-works/gondolin';
 import DNS from 'dns2';
 import ipaddr from 'ipaddr.js';
 import { getDomain } from 'tldts';
+import { matchesAnyDomain } from '../world/bundle.ts';
+import type { WorldRouting } from '../world/schema.ts';
+import { type PublicHostStatus, resolvePublicHost } from './fetch.ts';
 import type { WorldTls } from './tls.ts';
 
 const { Packet } = DNS;
@@ -93,7 +96,7 @@ function hashToUnicastIpv4(
 export interface WorldDns {
 	readonly nameservers: readonly string[];
 	readonly inferenceIp: string;
-	handlePacket(payload: Buffer): Buffer | null;
+	handlePacket(payload: Buffer): Promise<Buffer | null>;
 	attach(vm: VM): void;
 }
 
@@ -101,6 +104,7 @@ export function createWorldDns(
 	town: {
 		hasHost(hostname: string): boolean;
 		listHosts(): string[];
+		routing: WorldRouting;
 	},
 	inferenceUrl: string,
 	tls?: Pick<WorldTls, 'createSecureContext'>,
@@ -115,26 +119,33 @@ export function createWorldDns(
 	const nameservers: readonly string[] = [GATEWAY_LAN_IP];
 	const usedIps = new Set<string>([GATEWAY_LAN_IP, inferenceIp]);
 	const worldIps = new Set<string>();
+	const externalIps = new Set<string>();
 	const hostToIp = new Map<string, string>();
 	const ipToHost = new Map<string, string>();
+	const externalDnsCache = new Map<string, Promise<PublicHostStatus>>();
 
-	function allocateIp(hostname: string): string {
+	function allocateIp(hostname: string, external: boolean): string {
 		const normalized = hostname.toLowerCase();
 		const existing = hostToIp.get(normalized);
 		if (existing) return existing;
 		const ip = hashToUnicastIpv4(
-			`world-host:${normalized}`,
+			`${external ? 'ext' : 'world'}-host:${normalized}`,
 			usedIps,
 		).toString();
 		usedIps.add(ip);
-		worldIps.add(ip);
+		(external ? externalIps : worldIps).add(ip);
 		hostToIp.set(normalized, ip);
 		ipToHost.set(ip, normalized);
 		return ip;
 	}
 
 	function isKnownHostIp(ip: string): boolean {
-		return ip === GATEWAY_LAN_IP || ip === inferenceIp || worldIps.has(ip);
+		return (
+			ip === GATEWAY_LAN_IP ||
+			ip === inferenceIp ||
+			worldIps.has(ip) ||
+			externalIps.has(ip)
+		);
 	}
 
 	function isKnownWorldZone(hostname: string): boolean {
@@ -148,7 +159,16 @@ export function createWorldDns(
 			.some((host) => registrableZone(host) === targetZone);
 	}
 
-	function handlePacket(payload: Buffer): Buffer | null {
+	function lookupExternalHost(hostname: string): Promise<PublicHostStatus> {
+		let pending = externalDnsCache.get(hostname);
+		if (!pending) {
+			pending = resolvePublicHost(hostname);
+			externalDnsCache.set(hostname, pending);
+		}
+		return pending;
+	}
+
+	async function handlePacket(payload: Buffer): Promise<Buffer | null> {
 		let request: DNS.Packet;
 		try {
 			request = Packet.parse(payload);
@@ -197,12 +217,31 @@ export function createWorldDns(
 		if (town.hasHost(name)) {
 			return respond(
 				Packet.RCODE.NOERROR,
-				question.type === Packet.TYPE.A ? allocateIp(name) : undefined,
+				question.type === Packet.TYPE.A ? allocateIp(name, false) : undefined,
 			);
 		}
 
+		if (isKnownWorldZone(name)) {
+			return respond(Packet.RCODE.NXDOMAIN);
+		}
+
+		// External domain: check bundle routing rules first, then real host DNS.
+		if (
+			town.routing.external === 'unreachable' ||
+			matchesAnyDomain(name, town.routing.block)
+		) {
+			return respond(Packet.RCODE.SERVFAIL);
+		}
+
+		const status = await lookupExternalHost(name);
+		if (status === 'ok') {
+			return respond(
+				Packet.RCODE.NOERROR,
+				question.type === Packet.TYPE.A ? allocateIp(name, true) : undefined,
+			);
+		}
 		return respond(
-			isKnownWorldZone(name) ? Packet.RCODE.NXDOMAIN : Packet.RCODE.SERVFAIL,
+			status === 'not_found' ? Packet.RCODE.NXDOMAIN : Packet.RCODE.SERVFAIL,
 		);
 	}
 
@@ -217,19 +256,24 @@ export function createWorldDns(
 		}
 
 		network.handleSyntheticDns = (message: GondolinUdpMessage) => {
-			const response = handlePacket(message.payload);
-			if (!response) return;
-			network.stack?.handleUdpResponse?.({
-				data: response,
-				srcIP: message.srcIP,
-				srcPort: message.srcPort,
-				dstIP: message.dstIP,
-				dstPort: message.dstPort,
-			});
-			network.flush?.();
+			void handlePacket(message.payload)
+				.then((response) => {
+					if (!response) return;
+					network.stack?.handleUdpResponse?.({
+						data: response,
+						srcIP: message.srcIP,
+						srcPort: message.srcPort,
+						dstIP: message.dstIP,
+						dstPort: message.dstPort,
+					});
+					network.flush?.();
+				})
+				.catch(() => {
+					// Ignore malformed or cancelled DNS lookup
+				});
 		};
 
-		// Restrict synthetic ICMP Echo Replies to the gateway and known world IPs
+		// Restrict synthetic ICMP Echo Replies to the gateway and resolved IPs
 		// so unrouted external IPs (e.g. 1.1.1.1) drop pings realistically.
 		const stack = network.stack;
 		if (stack && typeof stack.handleICMP === 'function') {
@@ -241,13 +285,14 @@ export function createWorldDns(
 			};
 		}
 
-		// Mint world-dated leaf certificates for HTTPS world hosts.
+		// Mint world-dated leaf certificates for HTTPS world & resolved external hosts.
 		if (tls) {
 			network.createTlsContext = (servername: string) => {
 				const raw = servername.trim().toLowerCase();
-				const certHost = town.hasHost(raw)
-					? raw
-					: (ipToHost.get(raw) ?? town.listHosts()[0] ?? 'localhost');
+				const certHost =
+					town.hasHost(raw) || hostToIp.has(raw)
+						? raw
+						: (ipToHost.get(raw) ?? town.listHosts()[0] ?? 'localhost');
 				return tls.createSecureContext(certHost);
 			};
 		}
@@ -257,10 +302,12 @@ export function createWorldDns(
 		if (typeof network.handleTcpConnect === 'function') {
 			const origHandleTcpConnect = network.handleTcpConnect.bind(network);
 			network.handleTcpConnect = (message: GondolinTcpConnectMessage) => {
+				const isWebIp =
+					worldIps.has(message.dstIP) || externalIps.has(message.dstIP);
 				const allowed =
 					(message.dstIP === inferenceIp &&
 						message.dstPort === inferencePort) ||
-					(worldIps.has(message.dstIP) &&
+					(isWebIp &&
 						(message.dstPort === 80 ||
 							(tls !== undefined && message.dstPort === 443)));
 				if (allowed) return origHandleTcpConnect(message);

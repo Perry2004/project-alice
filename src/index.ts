@@ -16,6 +16,8 @@ import { createWorld } from './world/index.ts';
 // Avoid Happy Eyeballs falling back to blackholed IPv6 when IPv4 connect takes >250ms.
 setDefaultResultOrder('ipv4first');
 setDefaultAutoSelectFamilyAttemptTimeout(5_000);
+// Silence false-positive AI SDK warnings on OpenAI-compatible proxy model IDs.
+(globalThis as { AI_SDK_LOG_WARNINGS?: boolean }).AI_SDK_LOG_WARNINGS = false;
 
 const cli = parseCli();
 
@@ -56,7 +58,7 @@ if (cli.mode === 'enrich') {
 			caCertPem: worldTls.caCertPem,
 		});
 		clock.start(monitor);
-		await runAgent(vm, cli, scene.files, runId, () => monitor.isPaused());
+		await runAgent(vm, cli, scene.files, runId);
 	} finally {
 		await close();
 	}

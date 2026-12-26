@@ -1,8 +1,7 @@
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
-import { createInterface } from 'node:readline';
-import { styleText } from 'node:util';
 import type { ExecOptions, VM } from '@earendil-works/gondolin';
 import type { StartConfig } from './config.ts';
+import { createStreamPrinter } from './stream.ts';
 import { formatTouchDate } from './vm/normalize.ts';
 import type { HomeFile } from './world/schema.ts';
 
@@ -11,11 +10,17 @@ const runScript = readFileSync(
 	'utf8',
 );
 
-interface PiJsonEvent {
+export interface PiJsonEvent {
 	type?: string;
+	id?: string;
+	command?: string;
+	success?: boolean;
+	error?: string;
 	assistantMessageEvent?: { type?: string; delta?: string };
+	toolCallId?: string;
 	toolName?: string;
-	args?: { command?: unknown; path?: unknown };
+	args?: Record<string, unknown>;
+	result?: unknown;
 	isError?: boolean;
 	durationMs?: number;
 	attempt?: number;
@@ -28,6 +33,14 @@ interface PiJsonEvent {
 		errorMessage?: string;
 		content?: Array<{ type?: string; text?: string }>;
 	};
+}
+
+export interface RpcAgentSession {
+	sessionPath: string;
+	sendPrompt(message: string): void;
+	abortTurn(): void;
+	flushSync(): Promise<void>;
+	close(): Promise<void>;
 }
 
 interface SessionSync {
@@ -43,7 +56,7 @@ const execAsAlice = (
 	options?: ExecOptions,
 ) => vm.exec(['su', '-', 'alice', '-c', script, name, ...args], options);
 
-function summarizeToolArgs(
+export function summarizeToolArgs(
 	toolName: string,
 	args?: { command?: unknown; path?: unknown },
 ): string {
@@ -58,9 +71,28 @@ function summarizeToolArgs(
 	return line.length > 120 ? `${line.slice(0, 117)}...` : line;
 }
 
+// Strict LF-only line splitter (avoids Node readline splitting on Unicode LS/PS inside JSON strings).
+async function* readLfLines(
+	stream: AsyncIterable<Buffer | string>,
+): AsyncIterable<string> {
+	let buffer = '';
+	for await (const chunk of stream) {
+		buffer += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+		let idx = buffer.indexOf('\n');
+		while (idx !== -1) {
+			const line = buffer.slice(0, idx).replace(/\r$/, '');
+			buffer = buffer.slice(idx + 1);
+			if (line) yield line;
+			idx = buffer.indexOf('\n');
+		}
+	}
+	const tail = buffer.replace(/\r$/, '');
+	if (tail) yield tail;
+}
+
 async function seedHome(
 	vm: VM,
-	settings: StartConfig,
+	settings: Pick<StartConfig, 'inferenceUrl' | 'modelAlias'>,
 	files: readonly HomeFile[],
 ): Promise<void> {
 	let latestAsOf: number | undefined;
@@ -173,80 +205,130 @@ function createSessionSync(
 	};
 }
 
-async function runInteractive(
+export async function startRpcAgent(
 	vm: VM,
-	settings: StartConfig,
-	sessionPath: string,
-	sync: SessionSync,
-	isPaused?: () => boolean,
-) {
+	settings: Pick<
+		StartConfig,
+		'inferenceUrl' | 'modelAlias' | 'thinking' | 'key'
+	>,
+	files: readonly HomeFile[],
+	runId: string,
+	hooks: {
+		onEvent: (event: PiJsonEvent) => void;
+		onExit?: (error?: Error) => void;
+	},
+): Promise<RpcAgentSession> {
+	const redact = (text: string) => text.replaceAll(settings.key, '[redacted]');
+	await seedHome(vm, settings, files);
+
+	mkdirSync('.alice/runs', { recursive: true, mode: 0o700 });
+	const sessionPath = `.alice/runs/${runId}.jsonl`;
+	const sync = createSessionSync(vm, sessionPath, redact);
+
 	const controller = new AbortController();
-	let terminated = false;
-	const onTerm = () => {
-		terminated = true;
-		controller.abort(new Error('Terminated by SIGTERM'));
-	};
-	process.once('SIGTERM', onTerm);
-
-	const syncTimer = setInterval(() => {
-		if (!isPaused?.()) sync.trigger();
-	}, 3_000).unref();
-
-	const { TERM, COLORTERM } = process.env;
 	const proc = execAsAlice(
 		vm,
 		runScript,
 		'pi',
-		[
-			'tui',
-			settings.modelAlias,
-			settings.thinking,
-			TERM || 'xterm-256color',
-			COLORTERM || 'truecolor',
-			...(settings.prompt ? [settings.prompt] : []),
-		],
+		['rpc', settings.modelAlias, settings.thinking],
 		{
-			pty: true,
 			stdin: true,
-			stdout: 'inherit',
-			stderr: 'inherit',
+			stdout: 'pipe',
+			stderr: 'ignore',
 			signal: controller.signal,
 		},
 	);
-	proc.attach(process.stdin, process.stdout, process.stderr);
+	proc.catch(() => {});
 
-	try {
-		const result = await proc;
-		if (!result.ok && result.exitCode !== 130) {
-			throw Error(`Guest Pi exited with code ${result.exitCode}`);
-		}
-		return { sessionPath, answer: '' };
-	} catch (error) {
-		if (terminated) return { sessionPath, answer: '' };
-		throw error;
-	} finally {
-		clearInterval(syncTimer);
-		process.off('SIGTERM', onTerm);
-		await sync.flush();
-		if (terminated) process.exitCode = 143;
+	let closed = false;
+	const stdout = proc.stdout;
+	if (!stdout) {
+		controller.abort();
+		throw Error('Guest Pi RPC stdout pipe unavailable');
 	}
+
+	const pump = (async () => {
+		try {
+			for await (const rawLine of readLfLines(stdout)) {
+				let event: PiJsonEvent;
+				try {
+					event = JSON.parse(redact(rawLine)) as PiJsonEvent;
+				} catch {
+					continue;
+				}
+				if (
+					event.type === 'session' ||
+					event.type === 'tool_execution_end' ||
+					event.type === 'message_end' ||
+					event.type === 'agent_end' ||
+					event.type === 'agent_settled'
+				) {
+					sync.trigger();
+				}
+				hooks.onEvent(event);
+			}
+			const result = await proc;
+			if (!closed) {
+				await sync.flush();
+				hooks.onExit?.(
+					result.ok
+						? undefined
+						: Error(`Guest Pi RPC exited with code ${result.exitCode}`),
+				);
+			}
+		} catch (error) {
+			if (!closed) {
+				await sync.flush();
+				hooks.onExit?.(error instanceof Error ? error : Error(String(error)));
+			}
+		}
+	})();
+
+	return {
+		sessionPath,
+		sendPrompt(message: string) {
+			if (closed) throw Error('Session is closed');
+			proc.write(`${JSON.stringify({ type: 'prompt', message })}\n`);
+		},
+		abortTurn() {
+			if (closed) return;
+			proc.write(`${JSON.stringify({ type: 'abort' })}\n`);
+		},
+		async flushSync() {
+			await sync.flush();
+		},
+		async close() {
+			if (closed) return;
+			closed = true;
+			try {
+				proc.end();
+			} catch {
+				// Ignore if already closed.
+			}
+			controller.abort(new Error('Session closed'));
+			await pump.catch(() => {});
+			await sync.flush();
+		},
+	};
 }
 
-async function runHeadless(
+export async function runAgent(
 	vm: VM,
 	settings: StartConfig,
-	sessionPath: string,
-	sync: SessionSync,
-	redact: (text: string) => string,
+	files: readonly HomeFile[],
+	runId: string,
 ) {
-	const prompt = settings.prompt;
-	if (!prompt) throw Error('Missing prompt for non-interactive run');
+	const redact = (text: string) => text.replaceAll(settings.key, '[redacted]');
+	await seedHome(vm, settings, files);
+
+	mkdirSync('.alice/runs', { recursive: true, mode: 0o700 });
+	const sessionPath = `.alice/runs/${runId}.jsonl`;
+	console.log('Pi session:', sessionPath);
+	console.log(settings.prompt);
+
+	const sync = createSessionSync(vm, sessionPath, redact);
 
 	const controller = new AbortController();
-	const signal = AbortSignal.any([
-		controller.signal,
-		AbortSignal.timeout(240_000),
-	]);
 	let interrupted = false;
 	const onSignal = (sig: NodeJS.Signals) => {
 		interrupted = true;
@@ -256,35 +338,15 @@ async function runHeadless(
 	process.once('SIGINT', onSignal);
 	process.once('SIGTERM', onSignal);
 
-	const dim = (text: string) =>
-		process.stderr.isTTY ? styleText('dim', text) : text;
-	let thinkingOpen = false;
-	let textOpen = false;
-	let textEndedWithNewline = true;
+	const printer = createStreamPrinter(redact);
 	let streamedTextInMessage = false;
-
-	const closeThinking = () => {
-		if (!thinkingOpen) return;
-		process.stderr.write('\n');
-		thinkingOpen = false;
-	};
-	const closeText = () => {
-		if (!textOpen) return;
-		if (!textEndedWithNewline) process.stdout.write('\n');
-		textOpen = false;
-		textEndedWithNewline = true;
-	};
-	const flushOutput = () => {
-		closeThinking();
-		closeText();
-	};
 
 	const proc = execAsAlice(
 		vm,
 		runScript,
 		'pi',
-		['json', settings.modelAlias, settings.thinking, prompt],
-		{ signal, stderr: 'ignore', stdout: 'pipe' },
+		['json', settings.modelAlias, settings.thinking, settings.prompt],
+		{ signal: controller.signal, stderr: 'ignore', stdout: 'pipe' },
 	);
 	// Avoid unhandled rejection if stdout iteration aborts before awaiting proc.
 	proc.catch(() => {});
@@ -292,10 +354,8 @@ async function runHeadless(
 	let answer = '';
 	try {
 		if (!proc.stdout) throw Error('Guest Pi stdout pipe unavailable');
-		const lines = createInterface({ input: proc.stdout, crlfDelay: Infinity });
 
-		for await (const rawLine of lines) {
-			if (!rawLine) continue;
+		for await (const rawLine of readLfLines(proc.stdout)) {
 			let event: PiJsonEvent;
 			try {
 				event = JSON.parse(rawLine) as PiJsonEvent;
@@ -315,64 +375,46 @@ async function runHeadless(
 				case 'message_update': {
 					const sub = event.assistantMessageEvent;
 					if (sub?.type === 'thinking_delta' && typeof sub.delta === 'string') {
-						closeText();
-						if (!thinkingOpen) {
-							process.stderr.write(dim('[thinking] '));
-							thinkingOpen = true;
-						}
-						process.stderr.write(dim(redact(sub.delta)));
+						printer.thinkingDelta(sub.delta);
 					} else if (sub?.type === 'thinking_end') {
-						closeThinking();
+						printer.thinkingEnd();
 					} else if (
 						sub?.type === 'text_delta' &&
 						typeof sub.delta === 'string'
 					) {
-						closeThinking();
-						const delta = redact(sub.delta);
-						textOpen = true;
 						streamedTextInMessage = true;
-						textEndedWithNewline = delta.endsWith('\n');
-						process.stdout.write(delta);
+						printer.textDelta(sub.delta);
 					} else if (sub?.type === 'text_end') {
-						closeText();
+						printer.textEnd();
 					}
 					break;
 				}
 				case 'tool_execution_start': {
-					flushOutput();
 					const name = event.toolName ?? 'tool';
 					const detail = summarizeToolArgs(name, event.args);
-					process.stderr.write(
-						`${dim(detail ? `▸ ${name}: ${redact(detail)}` : `▸ ${name}`)}\n`,
-					);
+					printer.toolStart(name, detail || undefined);
 					break;
 				}
 				case 'tool_execution_end': {
-					flushOutput();
 					const ms =
 						typeof event.durationMs === 'number'
-							? ` (${Math.round(event.durationMs)}ms)`
-							: '';
-					process.stderr.write(
-						`${dim(`${event.isError ? '✗' : '✓'} ${event.toolName ?? 'tool'}${ms}`)}\n`,
-					);
+							? `(${Math.round(event.durationMs)}ms)`
+							: undefined;
+					printer.toolEnd(event.toolName ?? 'tool', !event.isError, ms);
 					sync.trigger();
 					break;
 				}
 				case 'auto_retry_start': {
-					flushOutput();
 					const delay =
 						typeof event.delayMs === 'number' ? ` in ${event.delayMs}ms` : '';
-					const msg = event.errorMessage
-						? `: ${redact(event.errorMessage)}`
-						: '';
-					process.stderr.write(
-						`↻ retry ${event.attempt ?? '?'}/${event.maxAttempts ?? '?'}${delay}${msg}\n`,
+					const msg = event.errorMessage ? `: ${event.errorMessage}` : '';
+					printer.status(
+						`↻ retry ${event.attempt ?? '?'}/${event.maxAttempts ?? '?'}${delay}${msg}`,
 					);
 					break;
 				}
 				case 'message_end': {
-					flushOutput();
+					printer.flush();
 					const msg = event.message;
 					if (msg?.role === 'assistant') {
 						if (msg.stopReason === 'stop' && Array.isArray(msg.content)) {
@@ -392,7 +434,7 @@ async function runHeadless(
 								}
 							}
 						} else if (msg.stopReason === 'error' && msg.errorMessage) {
-							process.stderr.write(`✗ ${redact(msg.errorMessage)}\n`);
+							printer.error(msg.errorMessage);
 						}
 					}
 					sync.trigger();
@@ -410,29 +452,8 @@ async function runHeadless(
 	} finally {
 		process.off('SIGINT', onSignal);
 		process.off('SIGTERM', onSignal);
-		flushOutput();
+		printer.flush();
 		await sync.flush();
 		if (interrupted) process.exitCode = 130;
 	}
-}
-
-export async function runAgent(
-	vm: VM,
-	settings: StartConfig,
-	files: readonly HomeFile[],
-	runId: string,
-	isPaused?: () => boolean,
-) {
-	const redact = (text: string) => text.replaceAll(settings.key, '[redacted]');
-	await seedHome(vm, settings, files);
-
-	mkdirSync('.alice/runs', { recursive: true, mode: 0o700 });
-	const sessionPath = `.alice/runs/${runId}.jsonl`;
-	console.log('Pi session:', sessionPath);
-	if (!settings.interactive && settings.prompt) console.log(settings.prompt);
-
-	const sync = createSessionSync(vm, sessionPath, redact);
-	return settings.interactive
-		? runInteractive(vm, settings, sessionPath, sync, isPaused)
-		: runHeadless(vm, settings, sessionPath, sync, redact);
 }
