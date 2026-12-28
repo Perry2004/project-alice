@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { THINKING_LEVELS } from '../../config.ts';
 import {
 	abortRunTurn,
+	advanceRunTime,
 	endActiveRun,
 	getActiveRunState,
 	keepAliveRun,
@@ -42,6 +43,11 @@ const ResumeRunSchema = z.object({
 
 const SendMessageSchema = z.object({
 	message: z.string().trim().min(1),
+});
+
+const AdvanceTimeSchema = z.object({
+	time: z.string().trim().min(1),
+	note: z.string().trim().max(1000).optional(),
 });
 
 function requireRunId(raw: string): string {
@@ -93,6 +99,13 @@ export function createRunRoutes() {
 		return c.json({ run: state });
 	});
 
+	app.post('/:id/time', async (c) => {
+		const runId = requireRunId(c.req.param('id'));
+		const body = AdvanceTimeSchema.parse(await c.req.json());
+		const result = await advanceRunTime(runId, body);
+		return c.json(result);
+	});
+
 	app.post('/:id/keepalive', (c) => {
 		const runId = requireRunId(c.req.param('id'));
 		const state = keepAliveRun(runId);
@@ -107,7 +120,19 @@ export function createRunRoutes() {
 
 	app.post('/:id/end', async (c) => {
 		const runId = requireRunId(c.req.param('id'));
-		await endActiveRun(runId, 'Ended by user');
+		try {
+			await endActiveRun(runId, 'Ended by user', {
+				rejectDuringTimeJump: true,
+			});
+		} catch (err) {
+			if (err instanceof HTTPException) throw err;
+			throw new HTTPException(500, {
+				message:
+					err instanceof Error
+						? err.message
+						: 'Failed to finalize run shutdown.',
+			});
+		}
 		return c.json({ ok: true });
 	});
 

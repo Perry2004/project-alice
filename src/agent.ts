@@ -54,6 +54,7 @@ export interface RpcAgentSession {
 	sendPrompt(message: string): void;
 	abortTurn(): void;
 	flushSync(): Promise<void>;
+	flushStrict(): Promise<void>;
 	getSyncState(): SessionSyncState;
 	close(): Promise<void>;
 }
@@ -302,6 +303,9 @@ export async function startRpcAgent(
 		async flushSync() {
 			await sync.flush(false);
 		},
+		async flushStrict() {
+			await sync.flush(true, true, true);
+		},
 		getSyncState() {
 			return sync.getState();
 		},
@@ -330,7 +334,7 @@ export async function runAgent(
 		resume?: boolean;
 		piSessionFile?: string;
 		piSyncedBytes?: number;
-		onReady?: () => void;
+		onReady?: () => void | Promise<void>;
 		turnHooks?: CliTurnHooks;
 	},
 ) {
@@ -355,7 +359,6 @@ export async function runAgent(
 				options?.piSyncedBytes,
 			)
 		: undefined;
-	options?.onReady?.();
 	const sync = createSessionSync(
 		vm,
 		settings.username,
@@ -363,6 +366,10 @@ export async function runAgent(
 		redact,
 		initialSync,
 	);
+	if (resume && initialSync?.sessionFile) {
+		await sync.flush(true, true, true);
+	}
+	await options?.onReady?.();
 	sync.markActivity();
 	const { startTurn, finishTurn } = createCliTurnTracker(options?.turnHooks);
 

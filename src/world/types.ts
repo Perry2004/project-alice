@@ -10,6 +10,7 @@ export type {
 	RunWorldState,
 	SeedPage,
 	SiteBlueprint,
+	TimeJumpRecord,
 	TurnTiming,
 	WorldBundle,
 	WorldExternalPolicy,

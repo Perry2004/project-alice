@@ -1,24 +1,10 @@
 import { useMutation } from '@tanstack/react-query';
-import { AlertCircle, ArrowDown, Globe, Pause, Sparkles } from 'lucide-react';
+import { AlertCircle, ArrowDown } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-	Dialog,
-	DialogContent,
-	DialogHeader,
-	DialogTitle,
-} from '@/components/ui/dialog';
-import { Label } from '@/components/ui/label';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Switch } from '@/components/ui/switch';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from '@/components/ui/tooltip';
+import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { useRunStream } from '@/hooks/use-run-stream';
 import { useStickToBottom } from '@/hooks/use-stick-to-bottom';
 import {
@@ -35,13 +21,15 @@ import type {
 	PublicAppConfig,
 	RunTrace,
 } from '@/lib/types';
-import { cn, formatDuration } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import { FreeDiskDialog } from './dialogs/FreeDiskDialog.tsx';
 import { IdleTimeoutDialog } from './dialogs/IdleTimeoutDialog.tsx';
 import { ResumeRunDialog } from './dialogs/ResumeRunDialog.tsx';
 import { RunInfoDialog } from './dialogs/RunInfoDialog.tsx';
+import { ZoomImageDialog } from './dialogs/ZoomImageDialog.tsx';
 import { RunComposer } from './RunComposer.tsx';
-import { RunHeader } from './RunHeader.tsx';
+import { RunHeader, RunHeaderMeta } from './RunHeader.tsx';
+import { RunPausedPill, RunTabsHeader } from './RunViewControls.tsx';
 import { RunTimeline } from './timeline/RunTimeline.tsx';
 import { WorldPagesPanel } from './WorldPagesPanel.tsx';
 
@@ -89,155 +77,6 @@ function groupDecisionsByTurn(
 	return map;
 }
 
-function ZoomImageDialog({
-	image,
-	onClose,
-}: {
-	image: ImageAttachment | null;
-	onClose: () => void;
-}) {
-	return (
-		<Dialog
-			open={image !== null}
-			onOpenChange={(open) => {
-				if (!open) onClose();
-			}}
-		>
-			<DialogContent className="sm:max-w-[90vw] max-h-[90vh] flex flex-col">
-				<DialogHeader>
-					<DialogTitle className="font-mono text-xs font-normal text-muted-foreground">
-						{image?.mimeType}
-					</DialogTitle>
-				</DialogHeader>
-				{image && (
-					<div className="overflow-auto flex-1 flex items-center justify-center">
-						<img
-							src={image.src}
-							alt={image.alt ?? 'Full-size capture'}
-							className="max-w-full max-h-[78vh] object-contain rounded"
-						/>
-					</div>
-				)}
-			</DialogContent>
-		</Dialog>
-	);
-}
-
-function RunPausedPill({
-	detail,
-	pauseElapsedMs,
-}: {
-	detail?: string;
-	pauseElapsedMs: number;
-}) {
-	return (
-		<div className="pointer-events-none absolute bottom-4 inset-x-0 z-20 flex justify-center px-16">
-			<Tooltip>
-				<TooltipTrigger
-					render={
-						<div className="pointer-events-auto flex items-center gap-2 min-w-0 max-w-md rounded-full border bg-background/95 backdrop-blur px-3.5 py-1.5 text-xs shadow-md cursor-default" />
-					}
-				>
-					<Pause className="size-3.5 shrink-0 text-blue-500 animate-pulse" />
-					<span className="truncate font-mono text-foreground">
-						{detail ?? 'VM paused'}
-					</span>
-					{pauseElapsedMs > 0 && (
-						<span className="shrink-0 font-mono text-muted-foreground tabular-nums">
-							{formatDuration(pauseElapsedMs)}
-						</span>
-					)}
-				</TooltipTrigger>
-				<TooltipContent>
-					<div className="space-y-0.5 text-xs min-w-0">
-						<div className="break-all">
-							{detail ?? 'Paused for host generation'}
-						</div>
-						{pauseElapsedMs > 0 && (
-							<div className="font-mono opacity-80">
-								{formatDuration(pauseElapsedMs)} paused
-							</div>
-						)}
-					</div>
-				</TooltipContent>
-			</Tooltip>
-		</div>
-	);
-}
-
-function TraceFilterControls({
-	showThinking,
-	setShowThinking,
-	showTools,
-	setShowTools,
-	showSystem,
-	setShowSystem,
-	expandAll,
-	toggleExpandAll,
-}: {
-	showThinking: boolean;
-	setShowThinking: (v: boolean) => void;
-	showTools: boolean;
-	setShowTools: (v: boolean) => void;
-	showSystem: boolean;
-	setShowSystem: (v: boolean) => void;
-	expandAll: boolean | null;
-	toggleExpandAll: () => void;
-}) {
-	return (
-		<div className="flex flex-wrap items-center gap-2">
-			<div className="inline-flex flex-wrap items-center gap-x-3 gap-y-1.5 min-h-8 rounded-md border border-input bg-background px-2.5 py-1 shadow-xs">
-				<Label
-					className={cn(
-						'flex items-center gap-1.5 text-xs font-medium cursor-pointer select-none transition-colors',
-						showThinking ? 'text-foreground' : 'text-muted-foreground',
-					)}
-				>
-					<Switch
-						size="sm"
-						checked={showThinking}
-						onCheckedChange={setShowThinking}
-					/>
-					Thinking
-				</Label>
-				<Label
-					className={cn(
-						'flex items-center gap-1.5 text-xs font-medium cursor-pointer select-none transition-colors',
-						showTools ? 'text-foreground' : 'text-muted-foreground',
-					)}
-				>
-					<Switch
-						size="sm"
-						checked={showTools}
-						onCheckedChange={setShowTools}
-					/>
-					Tools
-				</Label>
-				<Label
-					className={cn(
-						'flex items-center gap-1.5 text-xs font-medium cursor-pointer select-none transition-colors',
-						showSystem ? 'text-foreground' : 'text-muted-foreground',
-					)}
-				>
-					<Switch
-						size="sm"
-						checked={showSystem}
-						onCheckedChange={setShowSystem}
-					/>
-					System
-				</Label>
-			</div>
-			<Button
-				variant={expandAll === true ? 'secondary' : 'outline'}
-				size="sm"
-				onClick={toggleExpandAll}
-			>
-				{expandAll === true ? 'Collapse All' : 'Expand All'}
-			</Button>
-		</div>
-	);
-}
-
 export function RunView({
 	trace,
 	activeRun,
@@ -272,6 +111,7 @@ export function RunView({
 		string | undefined
 	>(undefined);
 	const [pauseElapsedMs, setPauseElapsedMs] = useState(0);
+	const [endError, setEndError] = useState<string | null>(null);
 
 	const {
 		isLiveRun,
@@ -303,6 +143,7 @@ export function RunView({
 	useEffect(() => {
 		setPremiseExpanded(false);
 		setDraft('');
+		setEndError(null);
 	}, [trace.id]);
 
 	useEffect(() => {
@@ -363,8 +204,16 @@ export function RunView({
 
 	const endMutation = useMutation({
 		mutationFn: () => endRun(trace.id),
+		onMutate: () => {
+			setEndError(null);
+		},
 		onSuccess: () => {
+			setEndError(null);
 			clearLive();
+			onRunUpdated();
+		},
+		onError: (err) => {
+			setEndError(err instanceof Error ? err.message : String(err));
 			onRunUpdated();
 		},
 	});
@@ -402,33 +251,19 @@ export function RunView({
 		<div className="flex h-full min-h-0 flex-col">
 			<div className="relative flex-1 min-h-0">
 				<ScrollArea className="h-full" viewportRef={viewportRef}>
-					<div
-						ref={contentRef}
-						className={cn(
-							'max-w-4xl mx-auto px-6 py-6 space-y-5',
-							isLiveRun &&
-								liveState?.vmPaused &&
-								effectiveTab === 'trace' &&
-								'pb-16',
-						)}
-					>
-						{streamError && (
-							<Alert variant="destructive">
-								<AlertCircle className="size-4" />
-								<AlertDescription>{streamError}</AlertDescription>
-							</Alert>
-						)}
-
+					<div ref={contentRef}>
 						<RunHeader
 							trace={trace}
 							isLiveRun={isLiveRun}
 							hasOtherActiveRun={hasOtherActiveRun}
 							liveState={liveState}
 							pauseElapsedMs={pauseElapsedMs}
-							worldPremise={worldPremise}
-							premiseExpanded={premiseExpanded}
-							onTogglePremise={() => setPremiseExpanded((v) => !v)}
 							onOpenBundle={onOpenBundle}
+							onTimeAdvanced={(next) => {
+								setStreamError(null);
+								setLiveState(next);
+								onRunUpdated();
+							}}
 							onEndSession={() => endMutation.mutate()}
 							isEndingSession={endMutation.isPending}
 							onOpenResume={() => setResumeOpen(true)}
@@ -441,87 +276,76 @@ export function RunView({
 							onDeleteRun={onDeleteRun}
 						/>
 
-						<Tabs
-							value={effectiveTab}
-							onValueChange={(v) => setActiveTab(v as RunTab)}
-							className="gap-5"
+						<div
+							className={cn(
+								'max-w-4xl mx-auto px-6 pt-3 pb-6 space-y-5',
+								isLiveRun &&
+									liveState?.vmPaused &&
+									effectiveTab === 'trace' &&
+									'pb-16',
+							)}
 						>
-							<div className="flex flex-wrap items-center justify-between gap-2">
-								<TabsList>
-									<TabsTrigger value="trace">
-										<Sparkles className="size-4" />
-										Trace
-										<Badge variant="secondary" className="font-mono">
-											{trace.turns.length}
-										</Badge>
-									</TabsTrigger>
-									{worldPagesEmpty ? (
-										<Tooltip>
-											<TooltipTrigger render={<span className="inline-flex" />}>
-												<TabsTrigger value="world-pages" disabled>
-													<Globe className="size-4" />
-													World Pages
-													<Badge variant="secondary" className="font-mono">
-														0
-													</Badge>
-												</TabsTrigger>
-											</TooltipTrigger>
-											<TooltipContent>
-												No world pages recorded for this run yet
-											</TooltipContent>
-										</Tooltip>
-									) : (
-										<TabsTrigger value="world-pages">
-											<Globe className="size-4" />
-											World Pages
-											<Badge variant="secondary" className="font-mono">
-												{worldPagesCount}
-											</Badge>
-										</TabsTrigger>
-									)}
-								</TabsList>
+							{(endError ?? streamError) && (
+								<Alert variant="destructive">
+									<AlertCircle className="size-4" />
+									<AlertDescription>{endError ?? streamError}</AlertDescription>
+								</Alert>
+							)}
 
-								{effectiveTab === 'trace' && (
-									<TraceFilterControls
-										showThinking={showThinking}
-										setShowThinking={setShowThinking}
-										showTools={showTools}
-										setShowTools={setShowTools}
-										showSystem={showSystem}
-										setShowSystem={setShowSystem}
-										expandAll={expandAll}
-										toggleExpandAll={toggleExpandAll}
-									/>
-								)}
-							</div>
+							<RunHeaderMeta
+								guestDurationMs={trace.guestDurationMs}
+								worldPremise={worldPremise}
+								premiseExpanded={premiseExpanded}
+								onTogglePremise={() => setPremiseExpanded((v) => !v)}
+							/>
 
-							<TabsContent value="trace" className="space-y-6">
-								<RunTimeline
-									trace={trace}
-									isLiveRun={isLiveRun}
-									liveState={liveState}
-									liveTurn={liveTurn}
-									hasLiveContent={hasLiveContent}
+							<Tabs
+								value={effectiveTab}
+								onValueChange={(v) => setActiveTab(v as RunTab)}
+								className="gap-5"
+							>
+								<RunTabsHeader
+									effectiveTab={effectiveTab}
+									turnsCount={trace.turns.length}
+									worldPagesCount={worldPagesCount}
 									showThinking={showThinking}
+									setShowThinking={setShowThinking}
 									showTools={showTools}
+									setShowTools={setShowTools}
 									showSystem={showSystem}
+									setShowSystem={setShowSystem}
 									expandAll={expandAll}
-									pagesByUrl={pagesByUrl}
-									turnTimingsByIndex={turnTimingsByIndex}
-									decisionsByTurnIndex={decisionsByTurnIndex}
-									onZoomImage={setZoomImage}
+									toggleExpandAll={toggleExpandAll}
 								/>
-							</TabsContent>
 
-							<TabsContent value="world-pages">
-								<WorldPagesPanel
-									pages={trace.worldState?.pages ?? []}
-									trace={trace}
-									selectedUrl={selectedWorldPageUrl}
-									onSelectUrl={setSelectedWorldPageUrl}
-								/>
-							</TabsContent>
-						</Tabs>
+								<TabsContent value="trace" className="space-y-6">
+									<RunTimeline
+										trace={trace}
+										isLiveRun={isLiveRun}
+										liveState={liveState}
+										liveTurn={liveTurn}
+										hasLiveContent={hasLiveContent}
+										showThinking={showThinking}
+										showTools={showTools}
+										showSystem={showSystem}
+										expandAll={expandAll}
+										pagesByUrl={pagesByUrl}
+										turnTimingsByIndex={turnTimingsByIndex}
+										decisionsByTurnIndex={decisionsByTurnIndex}
+										onZoomImage={setZoomImage}
+									/>
+								</TabsContent>
+
+								<TabsContent value="world-pages">
+									<WorldPagesPanel
+										pages={trace.worldState?.pages ?? []}
+										trace={trace}
+										selectedUrl={selectedWorldPageUrl}
+										onSelectUrl={setSelectedWorldPageUrl}
+									/>
+								</TabsContent>
+							</Tabs>
+						</div>
 					</div>
 
 					<ZoomImageDialog

@@ -21,6 +21,7 @@ import {
 import type { ActiveRunState, RunTrace } from '@/lib/types';
 import { formatDuration, formatPremise } from '@/lib/utils';
 import { formatBytes } from './dialogs/FreeDiskDialog.tsx';
+import { TimeJumpPopover } from './TimeJumpPopover.tsx';
 
 const RUN_STATUS_UI: Record<
 	ActiveRunState['status'],
@@ -39,10 +40,8 @@ interface RunHeaderProps {
 	hasOtherActiveRun: boolean;
 	liveState: ActiveRunState | null;
 	pauseElapsedMs: number;
-	worldPremise?: string;
-	premiseExpanded: boolean;
-	onTogglePremise: () => void;
 	onOpenBundle: (worldName: string) => void;
+	onTimeAdvanced: (next: ActiveRunState) => void;
 	onEndSession: () => void;
 	isEndingSession: boolean;
 	onOpenResume: () => void;
@@ -50,6 +49,13 @@ interface RunHeaderProps {
 	onOpenFreeDisk: () => void;
 	onOpenInfo: () => void;
 	onDeleteRun: (runId: string) => void;
+}
+
+interface RunHeaderMetaProps {
+	guestDurationMs: RunTrace['guestDurationMs'];
+	worldPremise?: string;
+	premiseExpanded: boolean;
+	onTogglePremise: () => void;
 }
 
 function resumeDisabledReason(
@@ -72,10 +78,8 @@ export function RunHeader({
 	hasOtherActiveRun,
 	liveState,
 	pauseElapsedMs,
-	worldPremise,
-	premiseExpanded,
-	onTogglePremise,
 	onOpenBundle,
+	onTimeAdvanced,
 	onEndSession,
 	isEndingSession,
 	onOpenResume,
@@ -88,83 +92,83 @@ export function RunHeader({
 	const resumeReason = resumeDisabledReason(trace, hasOtherActiveRun);
 
 	return (
-		<div className="space-y-2">
-			<div className="flex flex-wrap items-start justify-between gap-3">
-				<div className="space-y-1 min-w-0">
-					<div className="flex flex-wrap items-center gap-2">
-						{trace.world ? (
-							<Button
-								variant="outline"
-								size="sm"
-								onClick={() => {
-									if (trace.world) onOpenBundle(trace.world);
-								}}
-								title={`Open ${trace.world}`}
-							>
-								<Layers className="size-3.5 text-muted-foreground" />
-								{trace.world}
-							</Button>
-						) : (
-							<h1 className="text-base font-semibold">Run</h1>
-						)}
-						{isLiveRun &&
-							statusUi &&
-							(liveState?.vmPaused ? (
-								<Tooltip>
-									<TooltipTrigger
-										render={
-											<Badge
-												variant="secondary"
-												className="gap-1.5 font-normal cursor-default"
-											/>
-										}
-									>
-										<Pause className="size-3 text-blue-500 animate-pulse" />
-										VM paused
-									</TooltipTrigger>
-									<TooltipContent>
-										<div className="space-y-0.5 text-xs min-w-0">
-											<div className="break-all">
-												{liveState.vmPauseDetail ??
-													'Paused for host generation'}
-											</div>
-											{pauseElapsedMs > 0 && (
-												<div className="font-mono opacity-80">
-													{formatDuration(pauseElapsedMs)} paused
-												</div>
-											)}
+		<div className="sticky top-0 z-20 border-b border-border/60 bg-background/85 backdrop-blur-md">
+			<div className="max-w-4xl mx-auto px-6 py-2 flex flex-wrap items-center justify-between gap-2">
+				<div className="flex flex-wrap items-center gap-2 min-w-0">
+					{trace.world ? (
+						<Button
+							variant="outline"
+							size="sm"
+							onClick={() => {
+								if (trace.world) onOpenBundle(trace.world);
+							}}
+							title={`Open ${trace.world}`}
+						>
+							<Layers className="size-3.5 text-muted-foreground" />
+							{trace.world}
+						</Button>
+					) : (
+						<h1 className="text-base font-semibold">Run</h1>
+					)}
+					{isLiveRun &&
+						statusUi &&
+						(liveState?.vmPaused ? (
+							<Tooltip>
+								<TooltipTrigger
+									render={
+										<Badge
+											variant="secondary"
+											className="gap-1.5 font-normal cursor-default"
+										/>
+									}
+								>
+									<Pause className="size-3 text-blue-500 animate-pulse" />
+									VM paused
+								</TooltipTrigger>
+								<TooltipContent>
+									<div className="space-y-0.5 text-xs min-w-0">
+										<div className="break-all">
+											{liveState.vmPauseDetail ?? 'Paused for host generation'}
 										</div>
-									</TooltipContent>
-								</Tooltip>
-							) : (
-								<Badge variant="secondary" className="gap-1.5 font-normal">
-									<span
-										className={`size-2 rounded-full ${statusUi.dotClass}`}
-									/>
-									{statusUi.label}
-								</Badge>
-							))}
-					</div>
-					<div className="text-xs text-muted-foreground font-mono">
-						{formatDuration(trace.guestDurationMs)}
-					</div>
+										{pauseElapsedMs > 0 && (
+											<div className="font-mono opacity-80">
+												{formatDuration(pauseElapsedMs)} paused
+											</div>
+										)}
+									</div>
+								</TooltipContent>
+							</Tooltip>
+						) : (
+							<Badge variant="secondary" className="gap-1.5 font-normal">
+								<span className={`size-2 rounded-full ${statusUi.dotClass}`} />
+								{statusUi.label}
+							</Badge>
+						))}
 				</div>
 
 				<div className="flex flex-wrap items-center gap-2 shrink-0">
 					{isLiveRun ? (
-						<Button
-							size="sm"
-							variant="outline"
-							disabled={isEndingSession}
-							onClick={onEndSession}
-						>
-							{isEndingSession ? (
-								<Loader2 className="size-3.5 animate-spin" />
-							) : (
-								<Power className="size-3.5" />
+						<>
+							{liveState && (
+								<TimeJumpPopover
+									liveState={liveState}
+									onTimeAdvanced={onTimeAdvanced}
+								/>
 							)}
-							End Session
-						</Button>
+							<Button
+								size="sm"
+								variant="outline"
+								disabled={isEndingSession}
+								onClick={onEndSession}
+							>
+								{isEndingSession ? (
+									<Loader2 className="size-3.5 animate-spin" />
+								) : (
+									<Power className="size-3.5" />
+								)}
+								End Session
+							</Button>
+						</>
 					) : (
 						<>
 							<Tooltip>
@@ -224,6 +228,7 @@ export function RunHeader({
 									size="icon-sm"
 									onClick={onOpenInfo}
 									aria-label="Run details"
+									className="text-muted-foreground hover:text-foreground"
 								/>
 							}
 						>
@@ -249,6 +254,21 @@ export function RunHeader({
 						</TooltipContent>
 					</Tooltip>
 				</div>
+			</div>
+		</div>
+	);
+}
+
+export function RunHeaderMeta({
+	guestDurationMs,
+	worldPremise,
+	premiseExpanded,
+	onTogglePremise,
+}: RunHeaderMetaProps) {
+	return (
+		<div className="space-y-2">
+			<div className="text-xs text-muted-foreground font-mono">
+				{formatDuration(guestDurationMs)}
 			</div>
 
 			{worldPremise && (

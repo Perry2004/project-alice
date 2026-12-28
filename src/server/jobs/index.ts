@@ -24,6 +24,7 @@ export {
 export {
 	type ActiveRunState,
 	abortRunTurn,
+	advanceRunTime,
 	endActiveRun,
 	getActiveRunState,
 	keepAliveRun,

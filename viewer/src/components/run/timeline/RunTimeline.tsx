@@ -1,6 +1,7 @@
-import { Sparkles, User } from 'lucide-react';
+import { FastForward, Sparkles, User } from 'lucide-react';
 import { useMemo } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import type {
@@ -12,7 +13,11 @@ import type {
 	TraceEvent,
 	Turn,
 } from '@/lib/types';
-import { formatTimeOnly } from '@/lib/utils';
+import {
+	formatDeltaDuration,
+	formatTimeOnly,
+	formatUtcTimestamp,
+} from '@/lib/utils';
 import { ImageThumbnails } from '../blocks/ImageThumbnails.tsx';
 import { RetryTurnsRow } from '../blocks/RetryTurnsRow.tsx';
 import { LiveTurnSection } from './LiveTurnSection.tsx';
@@ -60,7 +65,7 @@ export function RunTimeline({
 
 	const { visibleTimeline, groupedTimeline } = useMemo(() => {
 		const visible = trace.timeline.filter((item) => {
-			if (item.kind === 'user') return true;
+			if (item.kind === 'user' || item.kind === 'time_jump') return true;
 			const hasVisibleBlocks = item.turn.blocks.some((b) => {
 				if (b.type === 'thinking' && !showThinking) return false;
 				if (b.type === 'tool' && !showTools) return false;
@@ -97,7 +102,7 @@ export function RunTimeline({
 		};
 
 		for (const entry of visible) {
-			if (entry.kind === 'user') {
+			if (entry.kind === 'user' || entry.kind === 'time_jump') {
 				flushPending(false);
 				grouped.push(entry);
 				continue;
@@ -143,6 +148,34 @@ export function RunTimeline({
 					return (
 						<div key={item.id}>
 							<RetryTurnsRow turns={item.turns} forceExpanded={expandAll} />
+						</div>
+					);
+				}
+				if (item.kind === 'time_jump') {
+					const { jump } = item;
+					return (
+						<div key={jump.id} className="py-2 space-y-2">
+							<div className="flex items-center gap-3">
+								<Separator className="flex-1" />
+								<Badge
+									variant="secondary"
+									className="gap-1.5 px-2.5 py-1 font-mono text-xs font-medium"
+								>
+									<FastForward className="size-3.5 text-primary" />
+									<span>{formatDeltaDuration(jump.deltaMs)}</span>
+									<span className="text-muted-foreground">→</span>
+									<span>{formatUtcTimestamp(jump.to)}</span>
+								</Badge>
+								<Separator className="flex-1" />
+							</div>
+							{jump.note && (
+								<div className="mx-auto max-w-xl rounded-md border bg-muted/40 px-3 py-2 text-center text-xs text-muted-foreground">
+									<span className="font-medium text-foreground/80">
+										World note:
+									</span>{' '}
+									{jump.note}
+								</div>
+							)}
 						</div>
 					);
 				}

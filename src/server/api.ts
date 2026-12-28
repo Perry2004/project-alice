@@ -124,6 +124,8 @@ export function aliceApiPlugin() {
 				void (async () => {
 					try {
 						await server.close();
+					} catch (err) {
+						console.error('[alice] shutdown error:', err);
 					} finally {
 						process.exit(0);
 					}
@@ -153,6 +155,8 @@ export function aliceApiPlugin() {
 					try {
 						await shutdownAllJobs();
 						await server.close?.();
+					} catch (err) {
+						console.error('[alice] shutdown error:', err);
 					} finally {
 						process.exit(0);
 					}
@@ -161,7 +165,9 @@ export function aliceApiPlugin() {
 			process.once('SIGINT', onSigint);
 			server.httpServer?.once('close', () => {
 				process.off('SIGINT', onSigint);
-				void shutdownAllJobs();
+				void shutdownAllJobs().catch((err) => {
+					console.error('[alice] shutdown error:', err);
+				});
 			});
 		},
 	};

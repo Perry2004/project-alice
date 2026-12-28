@@ -22,8 +22,10 @@ import {
 	isRunResumable,
 	loadBundleSnapshot,
 	type RunMeta,
+	readResumeClockState,
 	readRunMeta,
 	redactSecrets,
+	repairResumeTranscript,
 	saveBundleSnapshot,
 	updateRunMeta,
 	type WorldSourceChoice,
@@ -257,6 +259,14 @@ export function prepareResumeRun(
 
 		const initialPrompt = input.prompt?.trim() || undefined;
 		const previousMeta: RunMeta = { ...meta };
+		const clockState = readResumeClockState(
+			runId,
+			meta,
+			Date.parse(bundle.now),
+			runsDir,
+		);
+		repairResumeTranscript(runId, clockState.missingSessionJump, runsDir);
+		const initialClockMs = clockState.effectiveClockMs;
 		updateRunMeta(
 			runId,
 			{
@@ -303,7 +313,7 @@ export function prepareResumeRun(
 			paths,
 			resume: true,
 			mergeNewSeeds: worldSource === 'latest',
-			initialClockMs: meta.lastWorldClockMs,
+			initialClockMs,
 			piSessionFile: meta.piSessionFile,
 			piSyncedBytes: meta.piSyncedBytes,
 			previousMeta,
@@ -400,7 +410,7 @@ export function finalizeClosedRunMeta(params: {
 			params.stateError ??
 			params.closeError ??
 			(params.reason || 'Session ended before initialization completed');
-		updateRunMeta(
+		const updated = updateRunMeta(
 			params.runId,
 			{
 				status: 'error',
@@ -412,9 +422,12 @@ export function finalizeClosedRunMeta(params: {
 			},
 			params.runsDir,
 		);
+		if (!updated) {
+			throw Error(`Failed to update run metadata for "${params.runId}".`);
+		}
 		return { status: 'error', error: errMsg };
 	}
-	updateRunMeta(
+	const updated = updateRunMeta(
 		params.runId,
 		{
 			status: 'ended',
@@ -432,5 +445,8 @@ export function finalizeClosedRunMeta(params: {
 		},
 		params.runsDir,
 	);
+	if (!updated) {
+		throw Error(`Failed to update run metadata for "${params.runId}".`);
+	}
 	return { status: 'ended' };
 }

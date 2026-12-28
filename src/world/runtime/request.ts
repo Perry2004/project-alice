@@ -16,6 +16,7 @@ import type {
 	DecisionSource,
 	RenderedPage,
 	SiteBlueprint,
+	TimeJumpRecord,
 	WorldBundle,
 } from '../schema.ts';
 import type { createAugmenter } from './augment.ts';
@@ -66,6 +67,7 @@ export interface WorldRuntime {
 	worldHosts: Set<string>;
 	pendingGets: Map<string, Promise<WorldResponse | undefined>>;
 	mutationEpoch: Map<string, number>;
+	getCacheEpoch: () => number;
 	staticCache: Map<string, WorldResponse>;
 	getActiveTurnIndex: () => number | undefined;
 	onActivity?: (event: WorldActivityEvent) => void;
@@ -105,11 +107,16 @@ export function addDiscoveredWorldHosts(
 	bundle: WorldBundle,
 	worldHosts: Set<string>,
 	text: string,
-) {
-	if (bundle.routing.external !== 'unreachable') return;
+): string[] {
+	if (bundle.routing.external !== 'unreachable') return [];
+	const added: string[] = [];
 	for (const host of extractWorldHosts(text)) {
-		if (!isExternalRuleHost(bundle, host)) worldHosts.add(host);
+		if (!isExternalRuleHost(bundle, host) && !worldHosts.has(host)) {
+			worldHosts.add(host);
+			added.push(host);
+		}
 	}
+	return added;
 }
 
 function buildPassthroughPage(
@@ -228,7 +235,12 @@ function recordGeneratedOutcome(params: {
 	if (isGet) {
 		if (isFreshEpoch()) rt.store.recordPage(rendered.page, true);
 		if (isWorldHost) {
-			addDiscoveredWorldHosts(rt.bundle, rt.worldHosts, rendered.page.body);
+			const added = addDiscoveredWorldHosts(
+				rt.bundle,
+				rt.worldHosts,
+				rendered.page.body,
+			);
+			if (added.length > 0) rt.store.addDiscoveredHosts(added);
 		}
 		return undefined;
 	}
@@ -288,8 +300,10 @@ export async function augmentFetchedPage(params: {
 	lore: WorldBundle['lore'];
 	relatedPages: RenderedPage[];
 	requireEdits: boolean;
+	timeJumps?: TimeJumpRecord[];
 }): Promise<RenderedPage | undefined> {
-	const { rt, href, host, fetched, now, brief, lore, relatedPages } = params;
+	const { rt, href, host, fetched, now, brief, lore, relatedPages, timeJumps } =
+		params;
 	const baseInput = {
 		url: href,
 		contentType: fetched.contentType,
@@ -298,6 +312,7 @@ export async function augmentFetchedPage(params: {
 		premise: rt.bundle.premise,
 		lore,
 		relatedPages,
+		timeJumps,
 	};
 	const effectiveEdits = (result: { editsApplied: number; body: string }) =>
 		result.body === fetched.bodyText ? 0 : result.editsApplied;
@@ -340,6 +355,7 @@ export async function executeRoutedRequest(
 	method: string,
 	host: string,
 	hostEpoch: number,
+	cacheEpoch: number,
 	outcome: RequestOutcomeFns,
 ): Promise<WorldResponse | undefined> {
 	const isGet = method === 'GET' || method === 'HEAD';
@@ -347,7 +363,9 @@ export async function executeRoutedRequest(
 	const isPrivate = rt.store.isPrivateHost(host);
 	const site = rt.sitesByHost.get(host);
 	const now = rt.clock.now();
-	const isFreshEpoch = () => (rt.mutationEpoch.get(host) ?? 0) === hostEpoch;
+	const isFreshEpoch = () =>
+		rt.getCacheEpoch() === cacheEpoch &&
+		(rt.mutationEpoch.get(host) ?? 0) === hostEpoch;
 
 	try {
 		let fetched: FetchedResource | undefined;
@@ -428,6 +446,7 @@ export async function executeRoutedRequest(
 				lore,
 				relatedPages,
 				requireEdits: forcedAction === 'augment',
+				timeJumps: rt.store.getTimeJumps(),
 			});
 			if (page) {
 				if (isFreshEpoch()) rt.store.recordPage(page, true);
@@ -449,6 +468,7 @@ export async function executeRoutedRequest(
 			lore,
 			relatedPages,
 			events: rt.store.getEvents(isPrivate, host, 15),
+			timeJumps: rt.store.getTimeJumps(),
 			homeFiles: isPrivate ? rt.bundle.home : [],
 		});
 

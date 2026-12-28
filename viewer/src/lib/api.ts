@@ -11,6 +11,7 @@ import type {
 	RunSummary,
 	RunTrace,
 	ThinkingLevel,
+	TimeJumpRecord,
 	WorldSource,
 	WorldSourceStatus,
 	WorldSummary,
@@ -168,6 +169,17 @@ export async function sendRunMessage(
 		{ method: 'POST', body: { message } },
 	);
 	return data.run;
+}
+
+export async function advanceRunTime(
+	runId: string,
+	body: { time: string; note?: string },
+): Promise<{ run: ActiveRunState; jump: TimeJumpRecord }> {
+	return requestJson<{ run: ActiveRunState; jump: TimeJumpRecord }>(
+		`/api/runs/${encodeURIComponent(runId)}/time`,
+		'Failed to advance simulation time',
+		{ method: 'POST', body },
+	);
 }
 
 export async function keepAliveRun(runId: string): Promise<ActiveRunState> {

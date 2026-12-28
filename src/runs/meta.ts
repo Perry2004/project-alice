@@ -1,13 +1,19 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { THINKING_LEVELS, type ThinkingLevel } from '../config.ts';
-import { type WorldBundle, WorldBundleSchema } from '../world/schema.ts';
+import {
+	RunWorldStateSchema,
+	type TimeJumpRecord,
+	type WorldBundle,
+	WorldBundleSchema,
+} from '../world/schema.ts';
 import {
 	ensureRunDir,
 	isRegularFile,
 	resolveRunPaths,
 	writeFileAtomic,
 } from './layout.ts';
+import { appendTimeJumpEntry, hasTimeJumpEntry } from './sessionSync.ts';
 
 export const RunStatusSchema = z.enum(['running', 'ended', 'error']);
 export type RunStatus = z.infer<typeof RunStatusSchema>;
@@ -177,4 +183,66 @@ export function isRunResumable(
 	hasDisk: boolean,
 ): boolean {
 	return meta?.status === 'ended' && hasDisk;
+}
+
+export interface ResumeClockState {
+	effectiveClockMs: number;
+	missingSessionJump?: TimeJumpRecord;
+}
+
+export function readResumeClockState(
+	runId: string,
+	meta: RunMeta,
+	fallbackClockMs: number,
+	runsDir = '.alice/runs',
+): ResumeClockState {
+	let effectiveClockMs = meta.lastWorldClockMs ?? fallbackClockMs;
+	const paths = resolveRunPaths(runId, runsDir);
+	if (!paths || !isRegularFile(paths.worldPath)) {
+		return { effectiveClockMs };
+	}
+	let raw: unknown;
+	try {
+		raw = JSON.parse(readFileSync(paths.worldPath, 'utf8'));
+	} catch (err) {
+		throw Error(
+			`Saved world state is unreadable or corrupt: ${err instanceof Error ? err.message : String(err)}`,
+		);
+	}
+	const parsed = RunWorldStateSchema.safeParse(raw);
+	if (!parsed.success) {
+		throw Error(
+			`Saved world state failed validation: ${parsed.error.issues[0]?.message ?? 'invalid schema'}`,
+		);
+	}
+	if (parsed.data.runId !== runId) {
+		throw Error(
+			`Saved world state belongs to run "${parsed.data.runId}", expected "${runId}".`,
+		);
+	}
+	const latest = (parsed.data.timeJumps ?? []).at(-1);
+	if (!latest) return { effectiveClockMs };
+	const latestMs = Date.parse(latest.to);
+	if (Number.isFinite(latestMs) && latestMs > effectiveClockMs) {
+		effectiveClockMs = latestMs;
+	}
+	const missingSessionJump = hasTimeJumpEntry(paths.sessionPath, latest.id)
+		? undefined
+		: latest;
+	return { effectiveClockMs, missingSessionJump };
+}
+
+export function repairResumeTranscript(
+	runId: string,
+	missingSessionJump: TimeJumpRecord | undefined,
+	runsDir = '.alice/runs',
+): void {
+	if (!missingSessionJump) return;
+	const paths = resolveRunPaths(runId, runsDir);
+	if (!paths) {
+		throw Error(
+			`Run "${runId}" paths could not be resolved for transcript repair.`,
+		);
+	}
+	appendTimeJumpEntry(paths.sessionPath, missingSessionJump);
 }

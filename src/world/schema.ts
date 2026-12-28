@@ -273,6 +273,16 @@ export const TurnTimingSchema = z.object({
 	pausedMs: z.number().nonnegative(),
 });
 
+export const TimeJumpRecordSchema = z.object({
+	id: z.string(),
+	from: z.string(),
+	to: z.string(),
+	deltaMs: z.number().positive(),
+	note: z.string().optional(),
+	evictedCount: z.number().int().nonnegative(),
+	evictedUrls: z.array(z.string()).optional(),
+});
+
 export const RunWorldStateSchema = z.object({
 	version: z.literal(2),
 	runId: z.string(),
@@ -283,6 +293,8 @@ export const RunWorldStateSchema = z.object({
 	events: z.array(MutationEventSchema),
 	decisions: z.array(DecisionRecordSchema),
 	turnTimings: z.array(TurnTimingSchema).optional(),
+	timeJumps: z.array(TimeJumpRecordSchema).optional(),
+	discoveredHosts: z.array(z.string()).optional(),
 });
 
 export type WorldExternalPolicy = z.infer<typeof WorldExternalPolicySchema>;
@@ -301,4 +313,5 @@ export type RenderedPage = z.infer<typeof RenderedPageSchema>;
 export type MutationEvent = z.infer<typeof MutationEventSchema>;
 export type DecisionRecord = z.infer<typeof DecisionRecordSchema>;
 export type TurnTiming = z.infer<typeof TurnTimingSchema>;
+export type TimeJumpRecord = z.infer<typeof TimeJumpRecordSchema>;
 export type RunWorldState = z.infer<typeof RunWorldStateSchema>;

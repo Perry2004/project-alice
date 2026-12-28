@@ -5,6 +5,8 @@ import { parseCli } from './config.ts';
 import { prepareCliRun } from './runs/cli.ts';
 import { updateRunMeta, writeRunMeta } from './runs/meta.ts';
 import {
+	appendTimeJumpEntry,
+	assertWritableSessionPath,
 	countPersistedAssistantTurns,
 	type SessionSyncState,
 } from './runs/sessionSync.ts';
@@ -43,6 +45,7 @@ if (cli.mode === 'enchant') {
 		resume,
 		mergeNewSeeds,
 		initialClockMs,
+		resumeTimeJump,
 		piSessionFile,
 		piSyncedBytes,
 		previousMeta,
@@ -51,6 +54,7 @@ if (cli.mode === 'enchant') {
 
 	let cancelled = false;
 	let ready = false;
+	let worldCommitted = false;
 	let closeSession: ((opts?: { sync?: boolean }) => Promise<void>) | undefined;
 	let closePromise: Promise<void> | undefined;
 	const closeOnce = (opts?: { sync?: boolean }) => {
@@ -69,6 +73,7 @@ if (cli.mode === 'enchant') {
 		resume,
 		mergeNewSeeds,
 		initialClockMs,
+		resumeTimeJump,
 		isCancelled: () => cancelled,
 		onVmCreated: (close) => {
 			closeSession = close;
@@ -81,7 +86,7 @@ if (cli.mode === 'enchant') {
 				await bootPromise.catch(() => {});
 			}
 			await closeOnce({ sync: false }).catch(() => {});
-			if (!ready && resume && previousMeta) {
+			if (!ready && !worldCommitted && resume && previousMeta) {
 				writeRunMeta(runId, previousMeta);
 			} else {
 				updateRunMeta(runId, {
@@ -125,7 +130,17 @@ if (cli.mode === 'enchant') {
 					piSessionFile,
 					piSyncedBytes,
 					onReady: () => {
+						if (activeSession.appliedTimeJump) {
+							assertWritableSessionPath(paths.sessionPath);
+						}
 						activeSession.scene.commitState();
+						worldCommitted = true;
+						if (activeSession.appliedTimeJump) {
+							appendTimeJumpEntry(
+								paths.sessionPath,
+								activeSession.appliedTimeJump,
+							);
+						}
 						ready = true;
 					},
 					turnHooks: {
@@ -162,7 +177,7 @@ if (cli.mode === 'enchant') {
 			}
 		}
 		session?.scene.close();
-		if (!ready && resume && previousMeta) {
+		if (!ready && !worldCommitted && resume && previousMeta) {
 			writeRunMeta(runId, previousMeta);
 		} else if (!ready || runError) {
 			updateRunMeta(runId, {

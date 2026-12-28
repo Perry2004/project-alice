@@ -22,6 +22,8 @@ export interface ActiveRunState {
 	startedAt: string;
 	lastActivityAt: number;
 	idleTimeoutMs: number;
+	worldClockMs?: number;
+	worldClockSyncedAt?: number;
 }
 
 export interface LiveToolItem {

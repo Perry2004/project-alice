@@ -74,6 +74,7 @@ interface GondolinNetworkBackend {
 	getTlsContextAsync?: (servername: string) => Promise<SecureContext>;
 	createTlsContext?: (servername: string) => Promise<SecureContext>;
 	tlsContexts?: Map<string, unknown>;
+	tlsContextPromises?: Map<string, unknown>;
 	stack?: GondolinNetworkStack | null;
 	flush?: () => void;
 }
@@ -90,6 +91,7 @@ export interface WorldDns {
 	readonly inferenceIp: string;
 	handlePacket(payload: Buffer): Promise<Buffer | null>;
 	attach(vm: VM): void;
+	withTlsTransition<T>(vm: VM, fn: () => Promise<T>): Promise<T>;
 }
 
 export interface WorldDnsOptions {
@@ -109,6 +111,9 @@ function attachNetworkHooks(
 		inferenceIp: string;
 		inferencePort: number;
 		tls?: Pick<WorldTls, 'createSecureContext'>;
+		hasTlsGate: () => boolean;
+		awaitTlsGate: () => Promise<void>;
+		trackTlsMint: (p: Promise<SecureContext>) => Promise<SecureContext>;
 	},
 ): void {
 	const network = (
@@ -172,14 +177,20 @@ function attachNetworkHooks(
 		if (typeof network.getTlsContextAsync === 'function') {
 			const origGetTlsContextAsync = network.getTlsContextAsync.bind(network);
 			network.getTlsContextAsync = async (servername: string) => {
+				if (deps.hasTlsGate()) {
+					await deps.awaitTlsGate();
+				}
 				const raw = validateTlsSni(servername);
 				return origGetTlsContextAsync(raw);
 			};
 		}
 
 		network.createTlsContext = async (servername: string) => {
+			if (deps.hasTlsGate()) {
+				await deps.awaitTlsGate();
+			}
 			const raw = validateTlsSni(servername);
-			return tls.createSecureContext(raw);
+			return deps.trackTlsMint(tls.createSecureContext(raw));
 		};
 	}
 
@@ -221,6 +232,69 @@ function attachNetworkHooks(
 	}
 }
 
+function createTlsTransitionController() {
+	const inFlightTls = new Set<Promise<SecureContext>>();
+	let tlsGate: Promise<void> | null = null;
+
+	function hasTlsGate(): boolean {
+		return tlsGate !== null;
+	}
+
+	async function awaitTlsGate(): Promise<void> {
+		while (tlsGate !== null) {
+			await tlsGate;
+		}
+	}
+
+	function trackTlsMint(
+		promise: Promise<SecureContext>,
+	): Promise<SecureContext> {
+		inFlightTls.add(promise);
+		const cleanup = () => {
+			inFlightTls.delete(promise);
+		};
+		promise.then(cleanup, cleanup);
+		return promise;
+	}
+
+	async function withTlsTransition<T>(
+		vm: VM,
+		fn: () => Promise<T>,
+	): Promise<T> {
+		while (tlsGate !== null) {
+			await tlsGate;
+		}
+		const network = (
+			vm as unknown as { server?: { network?: GondolinNetworkBackend } }
+		).server?.network;
+		const preInFlight = [...inFlightTls];
+		const preNetworkPromises = network?.tlsContextPromises
+			? [...network.tlsContextPromises.values()]
+			: [];
+		let release!: () => void;
+		tlsGate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		try {
+			if (preInFlight.length > 0) {
+				await Promise.allSettled(preInFlight);
+			}
+			if (preNetworkPromises.length > 0) {
+				await Promise.allSettled(preNetworkPromises);
+			}
+			network?.tlsContexts?.clear();
+			const result = await fn();
+			network?.tlsContexts?.clear();
+			return result;
+		} finally {
+			tlsGate = null;
+			release();
+		}
+	}
+
+	return { hasTlsGate, awaitTlsGate, trackTlsMint, withTlsTransition };
+}
+
 export function createWorldDns(
 	town: {
 		hasHost(hostname: string): boolean;
@@ -248,6 +322,8 @@ export function createWorldDns(
 		nowMs,
 		(evicted) => registry.revokeExternalHost(evicted),
 	);
+	const { hasTlsGate, awaitTlsGate, trackTlsMint, withTlsTransition } =
+		createTlsTransitionController();
 
 	function isKnownWorldZone(hostname: string): boolean {
 		const targetZone = registrableZone(hostname);
@@ -386,7 +462,11 @@ export function createWorldDns(
 				inferenceIp,
 				inferencePort,
 				tls,
+				hasTlsGate,
+				awaitTlsGate,
+				trackTlsMint,
 			});
 		},
+		withTlsTransition,
 	};
 }
