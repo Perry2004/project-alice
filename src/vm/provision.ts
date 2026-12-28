@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
 	constants,
 	copyFileSync,
 	existsSync,
 	readFileSync,
 	renameSync,
+	rmSync,
 } from 'node:fs';
 import { resolve } from 'node:path';
 import type { VMOptions } from '@earendil-works/gondolin';
@@ -19,7 +20,7 @@ const setup = readFileSync(
 );
 const revision = createHash('sha256').update(setup).digest('hex');
 
-export async function provision(
+export async function ensureProvisionedBaseImage(
 	sandbox: NonNullable<VMOptions['sandbox']> & {
 		imagePath: string;
 		rootDiskPath: string;
@@ -27,20 +28,30 @@ export async function provision(
 	root: string,
 	buildId: string,
 	imageTool: string,
-) {
-	const { rootDiskPath: disk, imagePath: assetDir } = sandbox;
+): Promise<string> {
+	const { imagePath: assetDir } = sandbox;
 	const cache = resolve(root, `${buildId}-${revision}.ext4`);
-	if (!existsSync(cache)) {
-		log.info({ cache }, 'Preparing Alpine and Pi with packaged QEMU/HVF');
+	if (existsSync(cache)) return cache;
+
+	const stagingDisk = resolve(
+		root,
+		`.provision-${process.pid}-${randomUUID().slice(0, 8)}.ext4`,
+	);
+	log.info({ cache }, 'Preparing Alpine and Pi with packaged QEMU/HVF');
+	try {
 		copyFileSync(
 			resolve(assetDir, 'rootfs.ext4'),
-			disk,
+			stagingDisk,
 			constants.COPYFILE_FICLONE,
 		);
-		execFileSync(imageTool, ['resize', '-f', 'raw', disk, '3G']);
+		execFileSync(imageTool, ['resize', '-f', 'raw', stagingDisk, '3G']);
 		const { VM } = await import('@earendil-works/gondolin');
 		const installer = await VM.create({
-			sandbox: { ...sandbox, qemuIdlePauseMs: 0 },
+			sandbox: {
+				...sandbox,
+				rootDiskPath: stagingDisk,
+				qemuIdlePauseMs: 0,
+			},
 			httpHooks: {
 				isRequestAllowed: (r) => {
 					const { protocol, hostname } = new URL(r.url);
@@ -61,7 +72,14 @@ export async function provision(
 		} finally {
 			await installer.close();
 		}
-		renameSync(disk, cache);
+		renameSync(stagingDisk, cache);
+		return cache;
+	} catch (error) {
+		rmSync(stagingDisk, { force: true });
+		throw error;
 	}
-	copyFileSync(cache, disk, constants.COPYFILE_FICLONE);
+}
+
+export function cloneBaseImage(cachePath: string, diskPath: string): void {
+	copyFileSync(cachePath, diskPath, constants.COPYFILE_FICLONE);
 }

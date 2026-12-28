@@ -1,13 +1,14 @@
 import {
 	appendFileSync,
 	existsSync,
+	lstatSync,
 	mkdirSync,
 	readFileSync,
-	renameSync,
 	rmSync,
 	writeFileSync,
 } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, resolve } from 'node:path';
+import { acquireFileLock, writeFileAtomic } from '../../locks.ts';
 import type { EnchantPrinter } from './stream.ts';
 import {
 	type DraftState,
@@ -37,6 +38,15 @@ export function checkpointPathForBundle(bundlePath: string): string {
 	return replaceBundleSuffix(bundlePath, '.checkpoint.json');
 }
 
+export function enchantLockPathForBundle(bundlePath: string): string {
+	return replaceBundleSuffix(resolve(bundlePath), '.enchant.lock');
+}
+
+export function acquireEnchantLock(outPath: string): () => void {
+	const lockPath = enchantLockPathForBundle(outPath);
+	return acquireFileLock(lockPath, `World enchant "${outPath}"`);
+}
+
 export interface EnchantSessionStore {
 	readonly tracePath: string;
 	readonly checkpointPath: string;
@@ -58,6 +68,18 @@ export interface EnchantSessionStore {
 	clearCheckpoint(): void;
 }
 
+function assertRegularOrAbsent(filePath: string): void {
+	try {
+		const st = lstatSync(filePath);
+		if (!st.isFile() || st.isSymbolicLink()) {
+			throw Error(`Refusing to write to non-regular file: ${filePath}`);
+		}
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code === 'ENOENT') return;
+		throw err;
+	}
+}
+
 export function createEnchantSessionStore(
 	outPath: string,
 	redact: (text: string) => string,
@@ -66,12 +88,15 @@ export function createEnchantSessionStore(
 	const tracePath = enchantTracePathForBundle(outPath);
 	const checkpointPath = checkpointPathForBundle(outPath);
 	mkdirSync(dirname(tracePath), { recursive: true, mode: 0o700 });
+	assertRegularOrAbsent(tracePath);
+	assertRegularOrAbsent(checkpointPath);
 
 	return {
 		tracePath,
 		checkpointPath,
 
 		writeTrace(entry) {
+			assertRegularOrAbsent(tracePath);
 			const record = { at: new Date().toISOString(), ...entry };
 			const serialized = redact(JSON.stringify(record));
 			appendFileSync(tracePath, `${serialized}\n`, { mode: 0o600 });
@@ -86,6 +111,7 @@ export function createEnchantSessionStore(
 		},
 
 		resetTrace() {
+			assertRegularOrAbsent(tracePath);
 			writeFileSync(tracePath, '', { encoding: 'utf8', mode: 0o600 });
 		},
 
@@ -137,12 +163,10 @@ export function createEnchantSessionStore(
 				openIssues,
 				updatedAt: new Date().toISOString(),
 			});
-			const tmpPath = `${checkpointPath}.tmp`;
-			writeFileSync(tmpPath, `${redact(JSON.stringify(payload, null, 2))}\n`, {
-				encoding: 'utf8',
-				mode: 0o600,
-			});
-			renameSync(tmpPath, checkpointPath);
+			writeFileAtomic(
+				checkpointPath,
+				`${redact(JSON.stringify(payload, null, 2))}\n`,
+			);
 		},
 
 		clearCheckpoint() {

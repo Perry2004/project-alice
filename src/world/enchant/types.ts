@@ -132,4 +132,5 @@ export interface RunEnchantOptions {
 	signal?: AbortSignal;
 	onEvent?: (event: EnchantLiveEvent) => void;
 	quiet?: boolean;
+	lockHeld?: boolean;
 }

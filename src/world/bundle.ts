@@ -1,13 +1,8 @@
 import { createHash } from 'node:crypto';
-import {
-	existsSync,
-	mkdirSync,
-	readdirSync,
-	readFileSync,
-	writeFileSync,
-} from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, extname, resolve } from 'node:path';
 import YAML from 'yaml';
+import { writeFileAtomic } from '../locks.ts';
 import { createLogger } from '../logger.ts';
 import {
 	isAllowedWorldHost,
@@ -272,9 +267,8 @@ export function loadBundle(bundlePath: string): WorldBundle {
 
 export function saveBundle(bundlePath: string, bundle: WorldBundle): void {
 	const resolved = resolve(bundlePath);
-	mkdirSync(dirname(resolved), { recursive: true, mode: 0o700 });
 	const doc = YAML.stringify(bundle, { lineWidth: 0 });
-	writeFileSync(resolved, doc, { encoding: 'utf8', mode: 0o600 });
+	writeFileAtomic(resolved, doc);
 }
 
 const log = createLogger('world:bundle');

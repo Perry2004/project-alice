@@ -14,8 +14,10 @@ import {
 import { createBuilderRunner } from './agents/builder.ts';
 import { createReviewerRunner } from './agents/reviewer.ts';
 import {
+	acquireEnchantLock,
 	checkpointPathForBundle,
 	createEnchantSessionStore,
+	enchantLockPathForBundle,
 	enchantTracePathForBundle,
 } from './checkpoint.ts';
 import { createStepHooks } from './compaction.ts';
@@ -38,7 +40,12 @@ import {
 import { validateDraft } from './validate.ts';
 
 export type { EnchantLiveEvent, RunEnchantOptions };
-export { checkpointPathForBundle, enchantTracePathForBundle };
+export {
+	acquireEnchantLock,
+	checkpointPathForBundle,
+	enchantLockPathForBundle,
+	enchantTracePathForBundle,
+};
 
 interface EnchantLoopState {
 	stage: EnchantStage;
@@ -189,6 +196,20 @@ function finalizeEnchantBundle(deps: {
 }
 
 export async function runEnchant(
+	settings: EnchantConfig,
+	options?: RunEnchantOptions,
+): Promise<WorldBundle> {
+	const releaseLock = options?.lockHeld
+		? () => {}
+		: acquireEnchantLock(settings.outPath);
+	try {
+		return await runEnchantLocked(settings, options);
+	} finally {
+		releaseLock();
+	}
+}
+
+async function runEnchantLocked(
 	settings: EnchantConfig,
 	options?: RunEnchantOptions,
 ): Promise<WorldBundle> {

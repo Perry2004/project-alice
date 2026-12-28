@@ -56,16 +56,27 @@ export async function bootWorldSession(options: {
 		modelCreated: eras.pkgUpdateSeconds,
 	});
 
-	const { vm, monitor, close } = await boot(
-		gateway(scene, {
-			url: config.inferenceUrl,
-			ip: worldDns.inferenceIp,
-			handler: inferenceHandler,
-		}),
-		clock.seconds,
-		options.hvfDir ? resolve(options.hvfDir) : undefined,
-		options.diskPath ? { diskPath: options.diskPath, resume } : undefined,
-	);
+	let booted: Awaited<ReturnType<typeof boot>>;
+	try {
+		booted = await boot(
+			gateway(scene, {
+				url: config.inferenceUrl,
+				ip: worldDns.inferenceIp,
+				handler: inferenceHandler,
+			}),
+			clock.seconds,
+			options.hvfDir ? resolve(options.hvfDir) : undefined,
+			{
+				diskPath: options.diskPath,
+				resume,
+				isCancelled: options.isCancelled,
+			},
+		);
+	} catch (error) {
+		if (options.isCancelled?.()) return null;
+		throw error;
+	}
+	const { vm, monitor, close } = booted;
 	options.onVmCreated?.(close);
 
 	if (options.isCancelled?.()) {

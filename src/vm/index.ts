@@ -10,8 +10,12 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { VM as Guest, VMOptions } from '@earendil-works/gondolin';
 import { resolveQemuBinary } from 'qemu-portable';
-import { provision } from './provision.ts';
+import { acquireFileLockWithWait } from '../locks.ts';
+import { createLogger } from '../logger.ts';
+import { cloneBaseImage, ensureProvisionedBaseImage } from './provision.ts';
 import { connectMonitor, type Monitor } from './qmp.ts';
+
+const log = createLogger('vm:boot');
 
 const qemuWrapperScript = fileURLToPath(
 	new URL('./scripts/qemu-wrapper.sh', import.meta.url),
@@ -52,11 +56,66 @@ function createGuestQemuWrapper(
 	return wrapperPath;
 }
 
+async function prepareVmImage(params: {
+	root: string;
+	dir: string;
+	disk: string;
+	resume: boolean;
+	qemuPath: string;
+	imageToolPath: string;
+	isCancelled?: () => boolean;
+}) {
+	const { root, dir, disk, resume, qemuPath, imageToolPath, isCancelled } =
+		params;
+	const { ensureImageSelector, VM } = await import('@earendil-works/gondolin');
+	const lockPath = resolve(root, '.provision.lock');
+	const releaseLock = await acquireFileLockWithWait(lockPath, {
+		label: 'VM base-image provisioning',
+		isCancelled,
+		onWait: (holderPid) => {
+			log.info(
+				{ lockPath, holderPid },
+				'Waiting for another process to finish VM base-image provisioning',
+			);
+		},
+	});
+	try {
+		const { assetDir, buildId } =
+			await ensureImageSelector('alpine-base:latest');
+		if (!buildId) throw Error('Missing Alpine image build ID');
+		const sandbox = {
+			vmm: 'qemu' as const,
+			accel: 'hvf',
+			qemuPath,
+			imagePath: assetDir,
+			autoRestart: false,
+			rootDiskPath: disk,
+			rootDiskFormat: 'raw' as const,
+			virtioSocketPath: resolve(dir, 'ctrl'),
+			virtioFsSocketPath: resolve(dir, 'fs'),
+			virtioSshSocketPath: resolve(dir, 'ssh'),
+			virtioIngressSocketPath: resolve(dir, 'ingress'),
+			netSocketPath: resolve(dir, 'net'),
+			mitmCertDir: resolve(dir, 'ca'),
+		};
+		const cachePath = resume
+			? undefined
+			: await ensureProvisionedBaseImage(sandbox, root, buildId, imageToolPath);
+		return { VM, sandbox, cachePath };
+	} finally {
+		releaseLock();
+	}
+}
+
 export async function boot(
 	options: VMOptions,
 	rtcEpochSeconds?: number,
 	root = resolve('.alice/hvf'),
-	diskOptions?: { diskPath: string; resume: boolean },
+	diskOptions?: {
+		diskPath?: string;
+		resume?: boolean;
+		isCancelled?: () => boolean;
+	},
 ) {
 	if (process.platform !== 'darwin' || process.arch !== 'arm64')
 		throw Error(
@@ -80,10 +139,6 @@ export async function boot(
 		GONDOLIN_IMAGE_STORE: resolve(root, 'images'),
 		GONDOLIN_SESSIONS_DIR: resolve(root, 's'),
 	});
-	// Gondolin reads its session directory at import time.
-	const { ensureImageSelector, VM } = await import('@earendil-works/gondolin');
-	const { assetDir, buildId } = await ensureImageSelector('alpine-base:latest');
-	if (!buildId) throw Error('Missing Alpine image build ID');
 	const dir = mkdtempSync(resolve(root, 'vm-'));
 	const disk = diskOptions?.diskPath
 		? resolve(diskOptions.diskPath)
@@ -91,21 +146,6 @@ export async function boot(
 	if (diskOptions?.diskPath) {
 		mkdirSync(dirname(disk), { recursive: true, mode: 0o700 });
 	}
-	const sandbox = {
-		vmm: 'qemu' as const,
-		accel: 'hvf',
-		qemuPath: qemu.path,
-		imagePath: assetDir,
-		autoRestart: false,
-		rootDiskPath: disk,
-		rootDiskFormat: 'raw' as const,
-		virtioSocketPath: resolve(dir, 'ctrl'),
-		virtioFsSocketPath: resolve(dir, 'fs'),
-		virtioSshSocketPath: resolve(dir, 'ssh'),
-		virtioIngressSocketPath: resolve(dir, 'ingress'),
-		netSocketPath: resolve(dir, 'net'),
-		mitmCertDir: resolve(dir, 'ca'),
-	};
 	let vm: Guest | undefined;
 	let monitor: Monitor | undefined;
 	let closed = false;
@@ -142,12 +182,24 @@ export async function boot(
 		if (syncError) throw syncError;
 	}
 	try {
-		if (diskOptions?.resume) {
-			if (!existsSync(disk)) {
-				throw Error(`Saved VM disk not found at ${disk}`);
-			}
-		} else {
-			await provision(sandbox, root, buildId, imageTool.path);
+		const resume = Boolean(diskOptions?.resume);
+		if (resume && !existsSync(disk)) {
+			throw Error(`Saved VM disk not found at ${disk}`);
+		}
+		const { VM, sandbox, cachePath } = await prepareVmImage({
+			root,
+			dir,
+			disk,
+			resume,
+			qemuPath: qemu.path,
+			imageToolPath: imageTool.path,
+			isCancelled: diskOptions?.isCancelled,
+		});
+		if (diskOptions?.isCancelled?.()) {
+			throw Error('VM boot cancelled');
+		}
+		if (cachePath) {
+			cloneBaseImage(cachePath, disk);
 		}
 		const guestQemuPath = createGuestQemuWrapper(
 			dir,
