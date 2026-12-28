@@ -3,7 +3,13 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import { THINKING_LEVELS } from '../../config.ts';
-import { findWorldYamlPath, loadWorldSource } from '../../world/bundle.ts';
+import { LockError } from '../../locks.ts';
+import {
+	defaultBundlePath,
+	findWorldYamlPath,
+	loadWorldSource,
+} from '../../world/bundle.ts';
+import { acquireEnchantLock } from '../../world/enchant/index.ts';
 import { WorldSourceSchema } from '../../world/schema.ts';
 import {
 	cancelEnchantJob,
@@ -51,6 +57,24 @@ function requireWorldName(raw: string): string {
 		throw new HTTPException(400, { message: 'Invalid world name' });
 	}
 	return raw;
+}
+
+function withWorldEnchantLock<T>(name: string, fn: () => T): T {
+	const bundlePath = resolve(REPO_ROOT, defaultBundlePath(name));
+	let releaseLock: () => void;
+	try {
+		releaseLock = acquireEnchantLock(bundlePath);
+	} catch (err) {
+		if (err instanceof LockError) {
+			throw new HTTPException(409, { message: err.message });
+		}
+		throw err;
+	}
+	try {
+		return fn();
+	} finally {
+		releaseLock();
+	}
 }
 
 export function createWorldRoutes() {
@@ -101,7 +125,9 @@ export function createWorldRoutes() {
 			return c.json({ error: 'World not found' }, 404);
 		}
 		const body = UpdateWorldSchema.parse(await c.req.json());
-		writeWorldSource(name, body.source);
+		withWorldEnchantLock(name, () => {
+			writeWorldSource(name, body.source);
+		});
 		return c.json({
 			world: summarizeWorld(name, getActiveEnchantState()),
 		});
@@ -121,7 +147,16 @@ export function createWorldRoutes() {
 				message: `Cannot delete "${name}" while a run is active. End the session first.`,
 			});
 		}
-		const result = deleteWorldFiles(name, activeRun);
+		const result = withWorldEnchantLock(name, () => {
+			try {
+				return deleteWorldFiles(name, activeRun);
+			} catch (err) {
+				if (err instanceof LockError) {
+					throw new HTTPException(409, { message: err.message });
+				}
+				throw err;
+			}
+		});
 		if (!result.deleted) {
 			return c.json({ error: 'World not found' }, 404);
 		}

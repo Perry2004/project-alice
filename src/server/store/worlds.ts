@@ -3,13 +3,13 @@ import {
 	mkdirSync,
 	readdirSync,
 	readFileSync,
-	renameSync,
 	rmdirSync,
 	rmSync,
-	writeFileSync,
 } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import YAML from 'yaml';
+import { LockError, writeFileAtomic } from '../../locks.ts';
+import { isRunLocked } from '../../runs/layout.ts';
 import {
 	findWorldYamlPath,
 	hashSource,
@@ -321,12 +321,10 @@ export function writeWorldSource(
 		: resolve(REPO_ROOT, 'worlds', 'custom', name);
 	mkdirSync(worldDir, { recursive: true });
 	const worldPath = resolve(worldDir, 'world.yaml');
-	const tmpPath = `${worldPath}.tmp`;
 	const serialized = YAML.stringify(formatWorldSourceForYaml(parsed), {
 		lineWidth: 80,
 	});
-	writeFileSync(tmpPath, serialized, 'utf8');
-	renameSync(tmpPath, worldPath);
+	writeFileAtomic(worldPath, serialized);
 	return parsed;
 }
 
@@ -334,6 +332,21 @@ export function deleteWorldFiles(
 	name: string,
 	activeRun: ActiveRunState | null,
 ): { deleted: boolean; deletedRunIds: string[] } {
+	const runsRoot = resolve(REPO_ROOT, '.alice/runs');
+	const worldRunIds: string[] = [];
+	for (const runId of listRunIds(activeRun)) {
+		const summary = summarizeRun(runId, activeRun);
+		if (summary.world === name) {
+			if (isRunLocked(runId, runsRoot)) {
+				throw new LockError(
+					resolve(runsRoot, runId, '.lock'),
+					`Cannot delete "${name}" while run "${runId}" is locked by another process.`,
+				);
+			}
+			worldRunIds.push(runId);
+		}
+	}
+
 	const existingPath = findWorldYamlPath(name, resolve(REPO_ROOT, 'worlds'));
 	const bundleFiles = [
 		resolve(REPO_ROOT, '.alice/bundles', `${name}.bundle.yaml`),
@@ -362,9 +375,8 @@ export function deleteWorldFiles(
 	}
 
 	const deletedRunIds: string[] = [];
-	for (const runId of listRunIds(activeRun)) {
-		const summary = summarizeRun(runId, activeRun);
-		if (summary.world === name && deleteRunFiles(runId)) {
+	for (const runId of worldRunIds) {
+		if (deleteRunFiles(runId)) {
 			deletedRunIds.push(runId);
 			deleted = true;
 		}

@@ -3,12 +3,14 @@ import { resolve } from 'node:path';
 import { HTTPException } from 'hono/http-exception';
 import type { EnchantConfig, ThinkingLevel } from '../../config.ts';
 import { readServerEnv } from '../../envFile.ts';
+import { LockError } from '../../locks.ts';
 import { createLogger } from '../../logger.ts';
 import { defaultBundlePath, resolveWorldLocation } from '../../world/bundle.ts';
 
 const log = createLogger('server:enchant');
 
 import {
+	acquireEnchantLock,
 	type EnchantLiveEvent,
 	runEnchant,
 } from '../../world/enchant/index.ts';
@@ -129,6 +131,16 @@ export function startEnchantJob(
 		force,
 	};
 
+	let releaseLock: () => void;
+	try {
+		releaseLock = acquireEnchantLock(enchantConfig.outPath);
+	} catch (err) {
+		if (err instanceof LockError) {
+			throw new HTTPException(409, { message: err.message });
+		}
+		throw err;
+	}
+
 	const controller = new AbortController();
 	const job: InternalEnchantJob = {
 		state: {
@@ -155,6 +167,7 @@ export function startEnchantJob(
 			await runEnchant(enchantConfig, {
 				signal: controller.signal,
 				quiet: true,
+				lockHeld: true,
 				onEvent(event) {
 					applyEnchantLiveEvent(job.live, event);
 					job.bus.emit('event', {
@@ -177,6 +190,7 @@ export function startEnchantJob(
 				log.error({ err: error, world: worldName }, 'Enchant failed');
 			}
 		} finally {
+			releaseLock();
 			job.bus.emit('event', {
 				type: 'done',
 				state: { ...job.state },

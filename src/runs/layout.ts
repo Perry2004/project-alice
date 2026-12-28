@@ -1,15 +1,13 @@
-import { randomUUID } from 'node:crypto';
+import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
-	existsSync,
-	lstatSync,
-	mkdirSync,
-	readdirSync,
-	readFileSync,
-	renameSync,
-	rmSync,
-	writeFileSync,
-} from 'node:fs';
-import { dirname, resolve } from 'node:path';
+	acquireFileLock,
+	isFileLocked,
+	LockError,
+	writeFileAtomic,
+} from '../locks.ts';
+
+export { LockError, writeFileAtomic };
 
 export interface RunPaths {
 	layout: 'folder' | 'flat';
@@ -50,19 +48,6 @@ function isRealDir(path: string): boolean {
 		return st.isDirectory() && !st.isSymbolicLink();
 	} catch {
 		return false;
-	}
-}
-
-export function writeFileAtomic(filePath: string, content: string): void {
-	const dir = dirname(filePath);
-	mkdirSync(dir, { recursive: true, mode: 0o700 });
-	const tmpPath = `${filePath}.tmp.${process.pid}.${randomUUID().slice(0, 6)}`;
-	try {
-		writeFileSync(tmpPath, content, { encoding: 'utf8', mode: 0o600 });
-		renameSync(tmpPath, filePath);
-	} catch (err) {
-		rmSync(tmpPath, { force: true });
-		throw err;
 	}
 }
 
@@ -132,35 +117,10 @@ export function resolveRunPaths(
 	return null;
 }
 
-function isPidAlive(pid: number): boolean {
-	if (!Number.isInteger(pid) || pid <= 0) return false;
-	try {
-		process.kill(pid, 0);
-		return true;
-	} catch (err) {
-		return (err as NodeJS.ErrnoException).code === 'EPERM';
-	}
-}
-
 export function isRunLocked(runId: string, runsDir = '.alice/runs'): boolean {
 	const paths = resolveRunPaths(runId, runsDir);
-	if (!paths || !isRegularFile(paths.lockPath)) return false;
-	try {
-		const st = lstatSync(paths.lockPath);
-		const raw = JSON.parse(readFileSync(paths.lockPath, 'utf8')) as {
-			pid?: unknown;
-		};
-		if (typeof raw.pid === 'number' && isPidAlive(raw.pid)) return true;
-		if (Date.now() - st.mtimeMs < 2_000) return true;
-	} catch {
-		try {
-			const st = lstatSync(paths.lockPath);
-			if (Date.now() - st.mtimeMs < 2_000) return true;
-		} catch {
-			return false;
-		}
-	}
-	return false;
+	if (!paths) return false;
+	return isFileLocked(paths.lockPath);
 }
 
 export function acquireRunLock(
@@ -168,29 +128,7 @@ export function acquireRunLock(
 	runsDir = '.alice/runs',
 ): () => void {
 	const paths = ensureRunDir(runId, runsDir);
-	const payload = `${JSON.stringify({ pid: process.pid, at: new Date().toISOString() })}\n`;
-	for (let attempt = 0; attempt < 2; attempt++) {
-		try {
-			writeFileSync(paths.lockPath, payload, {
-				encoding: 'utf8',
-				mode: 0o600,
-				flag: 'wx',
-			});
-			let released = false;
-			return () => {
-				if (released) return;
-				released = true;
-				rmSync(paths.lockPath, { force: true });
-			};
-		} catch (err) {
-			if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
-			if (isRunLocked(runId, runsDir)) {
-				throw Error(`Run "${runId}" is currently locked by another process.`);
-			}
-			rmSync(paths.lockPath, { force: true });
-		}
-	}
-	throw Error(`Could not acquire lock for run "${runId}".`);
+	return acquireFileLock(paths.lockPath, `Run "${runId}"`);
 }
 
 export function listAllRunIds(runsDir = '.alice/runs'): string[] {

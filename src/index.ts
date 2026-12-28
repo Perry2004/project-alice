@@ -20,7 +20,19 @@ setDefaultAutoSelectFamilyAttemptTimeout(5_000);
 const cli = parseCli();
 
 if (cli.mode === 'enchant') {
-	await runEnchant(cli);
+	const controller = new AbortController();
+	const onSigint = () => {
+		controller.abort(new Error('Interrupted by SIGINT'));
+		process.exitCode = 130;
+	};
+	process.once('SIGINT', onSigint);
+	try {
+		await runEnchant(cli, { signal: controller.signal });
+	} catch (err) {
+		if (!controller.signal.aborted) throw err;
+	} finally {
+		process.off('SIGINT', onSigint);
+	}
 } else {
 	const plan = prepareCliRun(cli);
 	const {
