@@ -312,6 +312,8 @@ function formatWorldSourceForYaml(source: WorldSource) {
 		...(source.title ? { title: source.title } : {}),
 		now: source.now,
 		premise: source.premise,
+		...(source.vm ? { vm: source.vm } : {}),
+		...(source.setup ? { setup: source.setup } : {}),
 		...(routing && Object.keys(routing).length > 0 ? { routing } : {}),
 		...(source.lore.length > 0
 			? {

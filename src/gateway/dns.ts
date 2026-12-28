@@ -20,6 +20,11 @@ import type { WorldTls } from './tls.ts';
 
 export { GATEWAY_LAN_IP } from './dnsRegistry.ts';
 
+export const DEFAULT_GUEST_NAMESERVERS: readonly string[] = [
+	'1.1.1.1',
+	'8.8.8.8',
+];
+
 const { Packet } = DNS;
 
 interface GondolinUdpMessage {
@@ -47,6 +52,7 @@ interface GondolinNatSession {
 }
 
 interface GondolinNetworkStack {
+	dnsServers?: string[];
 	natTable?: Map<string, GondolinNatSession>;
 	handleUdpResponse?: (message: {
 		data: Buffer;
@@ -110,6 +116,7 @@ function attachNetworkHooks(
 		};
 		inferenceIp: string;
 		inferencePort: number;
+		nameservers: readonly string[];
 		tls?: Pick<WorldTls, 'createSecureContext'>;
 		hasTlsGate: () => boolean;
 		awaitTlsGate: () => Promise<void>;
@@ -145,6 +152,9 @@ function attachNetworkHooks(
 	};
 
 	const stack = network.stack;
+	if (stack) {
+		stack.dnsServers = [...deps.nameservers];
+	}
 	if (stack && typeof stack.handleICMP === 'function') {
 		const origHandleIcmp = stack.handleICMP.bind(stack);
 		stack.handleICMP = (data: Buffer, srcIP: Buffer, dstIP: Buffer) => {
@@ -312,7 +322,7 @@ export function createWorldDns(
 	);
 	const inferenceIsIp = ipaddr.isValid(inferenceHost);
 	const inferenceIp = inferenceIsIp ? inferenceHost : GATEWAY_LAN_IP;
-	const nameservers: readonly string[] = [GATEWAY_LAN_IP];
+	const nameservers: readonly string[] = DEFAULT_GUEST_NAMESERVERS;
 	const nowMs = options?.nowMs ?? (() => Date.now());
 	const resolveExternal =
 		options?.lookupExternal ?? ((host) => resolvePublicHostRecords(host));
@@ -461,6 +471,7 @@ export function createWorldDns(
 				town,
 				inferenceIp,
 				inferencePort,
+				nameservers,
 				tls,
 				hasTlsGate,
 				awaitTlsGate,

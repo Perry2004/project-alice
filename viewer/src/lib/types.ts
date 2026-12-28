@@ -413,7 +413,14 @@ export interface BundleSeedPage extends Omit<SeedPage, 'status'> {
 export interface ParsedBundle
 	extends Pick<
 		WorldBundle,
-		'sourceHash' | 'builtAt' | 'builderModel' | 'premise' | 'routing' | 'sites'
+		| 'sourceHash'
+		| 'builtAt'
+		| 'builderModel'
+		| 'premise'
+		| 'vm'
+		| 'setup'
+		| 'routing'
+		| 'sites'
 	> {
 	name: string;
 	version: number;
