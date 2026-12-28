@@ -2,15 +2,15 @@
 
 The gateway sits on the host between the Gondolin Linux VM and the outside world. It intercepts every DNS query, HTTP/HTTPS request, and LLM inference call leaving the VM so that:
 
-- Fictional world hosts resolve and serve valid world-dated HTTPS certificates without touching the real internet.
-- Real-web requests (when enabled by a scenario's routing policy) are fetched with SSRF protection and have their `Date` headers scrubbed to the world clock.
+- Fictional world hosts resolve to deterministic cloud-range virtual IPs (`dnsRegistry.ts`) and serve valid world-dated HTTPS certificates without touching the real internet.
+- Real-web requests (when enabled by a scenario's routing policy) use pinned real public DNS IPs, are fetched with SSRF protection, and have their `Date` headers scrubbed to the world clock.
 - The guest Pi agent talks to a local synthetic inference endpoint (`http://llm.home.arpa:8080/v1`) without ever seeing real API keys, upstream URLs, or model identifiers.
 
 ## Request Flow
 
 ```mermaid
 flowchart TD
-    Guest["Guest VM Process (curl / node / pi)"] --> DNS{"Synthetic DNS (dns.ts)"}
+    Guest["Guest VM Process (curl / node / pi)"] --> DNS{"Synthetic DNS (dns.ts + dnsRegistry.ts)"}
     DNS -->|"Inference host (llm.home.arpa)"| InfProxy["Inference Proxy (inference.ts)"]
     DNS -->|"World or External host"| MITM["HTTPS MITM / HTTP Hook (index.ts + tls.ts)"]
 
@@ -37,10 +37,10 @@ sequenceDiagram
     participant GW as Gateway (index.ts)
     participant World as World Runtime
 
-    Note over Guest,TLS: Provisioning installs Ephemeral Root CA into guest trust store
+    Note over Guest,TLS: normalize.sh / normalize-resume.sh installs Ephemeral Root CA (GTS Root R5)
     Guest->>GW: TLS ClientHello (SNI: meridian-registry.org)
-    GW->>TLS: getCertForHost("meridian-registry.org", worldClock)
-    TLS-->>GW: Leaf cert valid around worldClock.now()
+    GW->>TLS: createSecureContext("meridian-registry.org")
+    TLS-->>GW: Leaf cert valid around worldClock.now() (CA renews on large jumps)
     GW-->>Guest: TLS Handshake Complete
     Guest->>GW: GET / HTTP/1.1
     GW->>World: world.fetch(url, request)
