@@ -216,6 +216,7 @@ export interface RunSummary {
 	promptPreview: string;
 	liveStatus?: ActiveRunState['status'];
 	runStatus?: RunMeta['status'];
+	isLocked?: boolean;
 	hasDisk?: boolean;
 	diskSizeBytes?: number;
 	resumable?: boolean;
@@ -361,6 +362,7 @@ export interface RunTrace {
 	coldMisses: number;
 	worldState: RunWorldState | null;
 	meta?: RunMeta | null;
+	isLocked?: boolean;
 	hasDisk?: boolean;
 	diskSizeBytes?: number;
 	resumable?: boolean;
@@ -389,6 +391,7 @@ export interface WorldSummary {
 	checkpointStage: string | null;
 	checkpointAuditPass: number | null;
 	isEnchanting: boolean;
+	externalEnchanting?: boolean;
 }
 
 export interface BundleLoreEntry extends Pick<LoreEntry, 'id' | 'content'> {
@@ -431,4 +434,5 @@ export interface ParsedBundle
 	enchantTrace: EnchantTrace | null;
 	checkpoint: CheckpointSummary;
 	activeEnchant: ActiveEnchantState | null;
+	externalEnchanting?: boolean;
 }

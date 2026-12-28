@@ -13,6 +13,7 @@ import {
 	loadBundle,
 	resolveWorldLocation,
 } from '../world/bundle.ts';
+import { acquireWorldGuardLock } from '../world/enchant/checkpoint.ts';
 import { resolveTimeJumpTarget } from '../world/runtime/time.ts';
 import type { WorldBundle } from '../world/schema.ts';
 import {
@@ -114,6 +115,10 @@ function prepareCliResume(cli: StartConfig, rawRunId: string): CliRunPlan {
 
 	const releaseLock = acquireRunLock(runId);
 	try {
+		const lockedPaths = resolveRunPaths(runId);
+		if (!lockedPaths) {
+			throw Error(`Run "${runId}" no longer exists; cannot resume.`);
+		}
 		const worldSource = cli.worldSource ?? 'snapshot';
 		let bundle: WorldBundle;
 		let bundlePath = meta.bundlePath;
@@ -236,14 +241,16 @@ function prepareCliRerun(cli: StartConfig, rawSourceRunId: string): CliRunPlan {
 			bundlePath = defaultBundlePath(loc.worldName);
 		}
 	}
-	const bundle = loadBundle(bundlePath);
-	if (worldPath) checkBundleStaleness(bundle, worldPath);
-	const vm = resolveVmConfig(cli, bundle, meta.vm);
-
-	const runId = `${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}`;
-	const paths = ensureRunDir(runId);
-	const releaseLock = acquireRunLock(runId);
+	const releaseWorldGuard = acquireWorldGuardLock(bundlePath);
+	let releaseLock: (() => void) | null = null;
 	try {
+		const bundle = loadBundle(bundlePath);
+		if (worldPath) checkBundleStaleness(bundle, worldPath);
+		const vm = resolveVmConfig(cli, bundle, meta.vm);
+
+		const runId = `${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}`;
+		const paths = ensureRunDir(runId);
+		releaseLock = acquireRunLock(runId);
 		const safePrompt = redactSecrets(prompt, [cli.key, cli.decisionApiKey]);
 		saveBundleSnapshot(runId, bundle);
 		writeRunMeta(
@@ -283,8 +290,10 @@ function prepareCliRerun(cli: StartConfig, rawSourceRunId: string): CliRunPlan {
 			releaseLock,
 		};
 	} catch (err) {
-		releaseLock();
+		releaseLock?.();
 		throw err;
+	} finally {
+		releaseWorldGuard();
 	}
 }
 
@@ -292,13 +301,15 @@ export function prepareCliRun(cli: StartConfig): CliRunPlan {
 	if (cli.resumeRunId) return prepareCliResume(cli, cli.resumeRunId);
 	if (cli.rerunRunId) return prepareCliRerun(cli, cli.rerunRunId);
 
-	const bundle = loadBundle(cli.bundlePath);
-	checkBundleStaleness(bundle, cli.worldPath);
-	const vm = resolveVmConfig(cli, bundle);
-	const runId = `${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}`;
-	const paths = ensureRunDir(runId);
-	const releaseLock = acquireRunLock(runId);
+	const releaseWorldGuard = acquireWorldGuardLock(cli.bundlePath);
+	let releaseLock: (() => void) | null = null;
 	try {
+		const bundle = loadBundle(cli.bundlePath);
+		checkBundleStaleness(bundle, cli.worldPath);
+		const vm = resolveVmConfig(cli, bundle);
+		const runId = `${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}`;
+		const paths = ensureRunDir(runId);
+		releaseLock = acquireRunLock(runId);
 		const safePrompt = redactSecrets(cli.prompt, [cli.key, cli.decisionApiKey]);
 		saveBundleSnapshot(runId, bundle);
 		writeRunMeta(
@@ -328,7 +339,9 @@ export function prepareCliRun(cli: StartConfig): CliRunPlan {
 			releaseLock,
 		};
 	} catch (err) {
-		releaseLock();
+		releaseLock?.();
 		throw err;
+	} finally {
+		releaseWorldGuard();
 	}
 }

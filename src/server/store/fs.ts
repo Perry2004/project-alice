@@ -4,10 +4,9 @@ import { fileURLToPath } from 'node:url';
 
 const SAFE_ID_RE = /^[a-zA-Z0-9._-]+$/;
 
-export const REPO_ROOT = resolve(
-	dirname(fileURLToPath(import.meta.url)),
-	'../../..',
-);
+export const REPO_ROOT = process.env['ALICE_REPO_ROOT']
+	? resolve(process.env['ALICE_REPO_ROOT'])
+	: resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
 export const isFile = (path: string) =>
 	statSync(path, { throwIfNoEntry: false })?.isFile() === true &&

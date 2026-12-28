@@ -41,7 +41,7 @@ import {
 	TooltipTrigger,
 } from '@/components/ui/tooltip';
 import type { AppMode, ResolvedTheme, ThemePreference } from '@/lib/store';
-import type { ActiveRunState, RunSummary, WorldSummary } from '@/lib/types';
+import type { RunSummary, WorldSummary } from '@/lib/types';
 import { cn, formatIsoShort } from '@/lib/utils';
 
 const ALL_WORLDS_VALUE = '__all__';
@@ -62,7 +62,7 @@ interface AppSidebarProps {
 	filteredWorlds: WorldSummary[];
 	selectedRunId: string | null;
 	selectedWorldName: string | null;
-	activeRun: ActiveRunState | null;
+	activeRunWorlds: Set<string>;
 	hasLiveRun: boolean;
 	hasLiveEnchant: boolean;
 	search: string;
@@ -94,7 +94,7 @@ export function AppSidebar({
 	filteredWorlds,
 	selectedRunId,
 	selectedWorldName,
-	activeRun,
+	activeRunWorlds,
 	hasLiveRun,
 	hasLiveEnchant,
 	search,
@@ -323,6 +323,8 @@ export function AppSidebar({
 									) : (
 										filteredRuns.map((run) => {
 											const active = run.id === selectedRunId;
+											const isExternalRun =
+												!run.liveStatus && Boolean(run.isLocked);
 											return (
 												<SidebarMenuItem
 													key={run.id}
@@ -335,7 +337,7 @@ export function AppSidebar({
 													>
 														<div className="flex items-center justify-between gap-2 w-full">
 															<span className="flex items-center gap-1.5 text-sm font-medium truncate">
-																{run.liveStatus && (
+																{(run.liveStatus || isExternalRun) && (
 																	<span
 																		className={cn(
 																			'size-2 rounded-full shrink-0',
@@ -349,14 +351,21 @@ export function AppSidebar({
 																	{run.world ?? 'Unknown world'}
 																</span>
 															</span>
-															{run.liveStatus && (
+															{run.liveStatus ? (
 																<Badge
 																	variant="secondary"
 																	className="font-mono text-[10px] capitalize shrink-0"
 																>
 																	{run.liveStatus}
 																</Badge>
-															)}
+															) : isExternalRun ? (
+																<Badge
+																	variant="secondary"
+																	className="font-mono text-[10px] shrink-0"
+																>
+																	Running (CLI)
+																</Badge>
+															) : null}
 														</div>
 
 														<div className="text-xs text-muted-foreground truncate">
@@ -364,7 +373,7 @@ export function AppSidebar({
 																formatIsoShort(run.timestamp)}
 														</div>
 													</SidebarMenuButton>
-													{!run.liveStatus && (
+													{!run.liveStatus && !isExternalRun && (
 														<Button
 															variant="ghost"
 															size="icon-xs"
@@ -390,8 +399,11 @@ export function AppSidebar({
 								) : (
 									filteredWorlds.map((world) => {
 										const active = world.name === selectedWorldName;
-										const hasLiveRunForThis =
-											hasLiveRun && activeRun?.world === world.name;
+										const isExternalEnchanting =
+											!world.isEnchanting && Boolean(world.externalEnchanting);
+										const isAnyEnchanting =
+											world.isEnchanting || isExternalEnchanting;
+										const hasLiveRunForThis = activeRunWorlds.has(world.name);
 										return (
 											<SidebarMenuItem
 												key={world.name}
@@ -404,7 +416,7 @@ export function AppSidebar({
 												>
 													<div className="flex items-center justify-between gap-2 w-full">
 														<span className="flex items-center gap-1.5 text-sm font-medium truncate">
-															{world.isEnchanting && (
+															{isAnyEnchanting && (
 																<span className="size-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
 															)}
 															<span className="truncate">{world.title}</span>
@@ -413,27 +425,32 @@ export function AppSidebar({
 															variant={
 																world.isEnchanting
 																	? 'default'
-																	: world.sourceStatus === 'fresh'
+																	: isExternalEnchanting ||
+																			world.sourceStatus === 'fresh'
 																		? 'secondary'
 																		: 'outline'
 															}
 															className={
-																!world.isEnchanting &&
-																world.sourceStatus === 'stale'
-																	? 'capitalize shrink-0 border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400'
-																	: 'capitalize shrink-0'
+																isExternalEnchanting
+																	? 'font-mono text-[10px] shrink-0'
+																	: !world.isEnchanting &&
+																			world.sourceStatus === 'stale'
+																		? 'capitalize shrink-0 border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400'
+																		: 'capitalize shrink-0'
 															}
 														>
 															{world.isEnchanting
 																? 'enchanting'
-																: world.auditStatus}
+																: isExternalEnchanting
+																	? 'Enchanting (CLI)'
+																	: world.auditStatus}
 														</Badge>
 													</div>
 													<div className="text-xs font-mono text-muted-foreground truncate">
 														{world.name}
 													</div>
 												</SidebarMenuButton>
-												{!world.isEnchanting && !hasLiveRunForThis && (
+												{!isAnyEnchanting && !hasLiveRunForThis && (
 													<Button
 														variant="ghost"
 														size="icon-xs"

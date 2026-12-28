@@ -1,4 +1,11 @@
-import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import {
+	existsSync,
+	lstatSync,
+	mkdirSync,
+	readdirSync,
+	rmdirSync,
+	rmSync,
+} from 'node:fs';
 import { resolve } from 'node:path';
 import {
 	acquireFileLock,
@@ -117,10 +124,24 @@ export function resolveRunPaths(
 	return null;
 }
 
+function cleanupEmptyDir(dir: string): void {
+	try {
+		if (existsSync(dir) && readdirSync(dir).length === 0) {
+			rmdirSync(dir);
+		}
+	} catch {
+		// Leave directory if non-empty or already removed
+	}
+}
+
 export function isRunLocked(runId: string, runsDir = '.alice/runs'): boolean {
 	const paths = resolveRunPaths(runId, runsDir);
 	if (!paths) return false;
-	return isFileLocked(paths.lockPath);
+	if (isFileLocked(paths.lockPath)) return true;
+	return (
+		paths.layout === 'flat' &&
+		isFileLocked(folderRunPaths(runId, runsDir).lockPath)
+	);
 }
 
 export function acquireRunLock(
@@ -129,6 +150,32 @@ export function acquireRunLock(
 ): () => void {
 	const paths = ensureRunDir(runId, runsDir);
 	return acquireFileLock(paths.lockPath, `Run "${runId}"`);
+}
+
+export function acquireFlatAndFolderRunLock(
+	runId: string,
+	runsDir = '.alice/runs',
+): () => void {
+	const folder = folderRunPaths(runId, runsDir);
+	const flat = flatRunPaths(runId, runsDir);
+	const folderExisted = existsSync(folder.dir);
+	const releaseFolder = acquireRunLock(runId, runsDir);
+	let releaseFlat: () => void;
+	try {
+		releaseFlat = acquireFileLock(flat.lockPath, `Run "${runId}"`);
+	} catch (err) {
+		releaseFolder();
+		if (!folderExisted) cleanupEmptyDir(folder.dir);
+		throw err;
+	}
+	let released = false;
+	return () => {
+		if (released) return;
+		released = true;
+		releaseFlat();
+		releaseFolder();
+		if (!folderExisted) cleanupEmptyDir(folder.dir);
+	};
 }
 
 export function listAllRunIds(runsDir = '.alice/runs'): string[] {
@@ -170,6 +217,16 @@ export function getRunDiskSizeBytes(
 	}
 }
 
+export function deletePinnedRunStorage(paths: RunPaths): boolean {
+	if (paths.layout === 'folder') {
+		rmSync(paths.dir, { recursive: true, force: true });
+		return true;
+	}
+	rmSync(paths.sessionPath, { force: true });
+	rmSync(paths.worldPath, { force: true });
+	return true;
+}
+
 export function deleteRunStorage(
 	runId: string,
 	runsDir = '.alice/runs',
@@ -179,18 +236,29 @@ export function deleteRunStorage(
 	if (paths.layout === 'folder') {
 		const release = acquireRunLock(runId, runsDir);
 		try {
-			rmSync(paths.dir, { recursive: true, force: true });
+			const rechecked = resolveRunPaths(runId, runsDir);
+			if (rechecked?.layout !== 'folder') return false;
+			rmSync(rechecked.dir, { recursive: true, force: true });
 			return true;
 		} finally {
 			release();
 		}
 	}
-	if (isRunLocked(runId, runsDir)) {
-		throw Error(`Run "${runId}" is currently active and cannot be deleted.`);
+	const release = acquireFlatAndFolderRunLock(runId, runsDir);
+	try {
+		const rechecked = resolveRunPaths(runId, runsDir);
+		if (rechecked?.layout !== 'flat') {
+			throw new LockError(
+				paths.lockPath,
+				`Run "${runId}" changed layout concurrently and cannot be deleted.`,
+			);
+		}
+		rmSync(rechecked.sessionPath, { force: true });
+		rmSync(rechecked.worldPath, { force: true });
+		return true;
+	} finally {
+		release();
 	}
-	rmSync(paths.sessionPath, { force: true });
-	rmSync(paths.worldPath, { force: true });
-	return true;
 }
 
 export function deleteRunDisk(runId: string, runsDir = '.alice/runs'): boolean {
@@ -206,9 +274,15 @@ export function deleteRunDisk(runId: string, runsDir = '.alice/runs'): boolean {
 			release();
 		}
 	}
-	if (isRunLocked(runId, runsDir)) {
-		throw Error(`Run "${runId}" is currently active; VM disk cannot be freed.`);
+	const release = acquireFlatAndFolderRunLock(runId, runsDir);
+	try {
+		const rechecked = resolveRunPaths(runId, runsDir);
+		if (rechecked?.layout !== 'flat' || !isRegularFile(rechecked.diskPath)) {
+			return false;
+		}
+		rmSync(rechecked.diskPath, { force: true });
+		return true;
+	} finally {
+		release();
 	}
-	rmSync(paths.diskPath, { force: true });
-	return true;
 }

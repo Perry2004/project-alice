@@ -6,6 +6,7 @@ import {
 	getRunDiskSizeBytes,
 	hasRunDisk,
 	isRegularFile,
+	isRunLocked,
 	listAllRunIds,
 	resolveRunPaths,
 } from '../../runs/layout.ts';
@@ -152,6 +153,7 @@ export function summarizeRun(runId: string, active: ActiveRunState | null) {
 			: (thinkingLevel ?? meta?.thinking ?? 'off');
 
 	const isActive = active?.runId === runId && active.status !== 'ended';
+	const isLocked = isRunLocked(runId, root);
 
 	return {
 		id: runId,
@@ -181,9 +183,10 @@ export function summarizeRun(runId: string, active: ActiveRunState | null) {
 		promptPreview: promptPreview || (meta?.prompt?.slice(0, 180) ?? ''),
 		liveStatus: isActive ? active.status : undefined,
 		runStatus: meta?.status,
+		isLocked,
 		hasDisk,
 		diskSizeBytes,
-		resumable: !isActive && isRunResumable(meta, hasDisk),
+		resumable: !isActive && !isLocked && isRunResumable(meta, hasDisk),
 		hasBundleSnapshot: hasBundleSnapshot(runId, root),
 	};
 }
@@ -202,6 +205,7 @@ export function readRunDetail(runId: string, active: ActiveRunState | null) {
 	const meta = readRunMeta(runId, root);
 	const hasDisk = hasRunDisk(runId, root);
 	const diskSizeBytes = hasDisk ? getRunDiskSizeBytes(runId, root) : 0;
+	const isLocked = isRunLocked(runId, root);
 
 	return {
 		id: runId,
@@ -209,9 +213,10 @@ export function readRunDetail(runId: string, active: ActiveRunState | null) {
 		worldJson,
 		activeRun: isActive ? active : null,
 		meta,
+		isLocked,
 		hasDisk,
 		diskSizeBytes,
-		resumable: !isActive && isRunResumable(meta, hasDisk),
+		resumable: !isActive && !isLocked && isRunResumable(meta, hasDisk),
 		hasBundleSnapshot: hasBundleSnapshot(runId, root),
 	};
 }

@@ -62,6 +62,7 @@ function resumeDisabledReason(
 	trace: RunTrace,
 	hasOtherActiveRun: boolean,
 ): string | null {
+	if (trace.isLocked) return 'Run is currently active in CLI';
 	if (hasOtherActiveRun) return 'End the active session before resuming';
 	if (trace.resumable) return null;
 	if (!trace.meta) return 'Legacy run without saved session state';
@@ -89,6 +90,7 @@ export function RunHeader({
 	onDeleteRun,
 }: RunHeaderProps) {
 	const statusUi = liveState ? RUN_STATUS_UI[liveState.status] : null;
+	const isExternalRun = !isLiveRun && Boolean(trace.isLocked);
 	const resumeReason = resumeDisabledReason(trace, hasOtherActiveRun);
 
 	return (
@@ -144,6 +146,12 @@ export function RunHeader({
 								{statusUi.label}
 							</Badge>
 						))}
+					{isExternalRun && (
+						<Badge variant="secondary" className="gap-1.5 font-normal">
+							<span className="size-2 rounded-full bg-amber-500 animate-pulse" />
+							Running (CLI)
+						</Badge>
+					)}
 				</div>
 
 				<div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -200,21 +208,22 @@ export function RunHeader({
 							</Tooltip>
 							{trace.hasDisk && (
 								<Tooltip>
-									<TooltipTrigger
-										render={
-											<Button
-												variant="outline"
-												size="icon-sm"
-												onClick={onOpenFreeDisk}
-												aria-label="Free VM disk"
-												className="text-muted-foreground hover:text-foreground"
-											/>
-										}
-									>
-										<HardDrive className="size-3.5" />
+									<TooltipTrigger render={<span className="inline-flex" />}>
+										<Button
+											variant="outline"
+											size="icon-sm"
+											disabled={isExternalRun}
+											onClick={onOpenFreeDisk}
+											aria-label="Free VM disk"
+											className="text-muted-foreground hover:text-foreground"
+										>
+											<HardDrive className="size-3.5" />
+										</Button>
 									</TooltipTrigger>
 									<TooltipContent>
-										Free VM disk ({formatBytes(trace.diskSizeBytes ?? 0)})
+										{isExternalRun
+											? 'Cannot free VM disk while running in CLI'
+											: `Free VM disk (${formatBytes(trace.diskSizeBytes ?? 0)})`}
 									</TooltipContent>
 								</Tooltip>
 							)}
@@ -241,7 +250,7 @@ export function RunHeader({
 							<Button
 								variant="outline"
 								size="icon-sm"
-								disabled={isLiveRun}
+								disabled={isLiveRun || isExternalRun}
 								onClick={() => onDeleteRun(trace.id)}
 								aria-label="Delete run"
 								className="text-muted-foreground hover:text-destructive"
@@ -250,7 +259,11 @@ export function RunHeader({
 							</Button>
 						</TooltipTrigger>
 						<TooltipContent>
-							{isLiveRun ? 'End session before deleting' : 'Delete run'}
+							{isLiveRun
+								? 'End session before deleting'
+								: isExternalRun
+									? 'Cannot delete while running in CLI'
+									: 'Delete run'}
 						</TooltipContent>
 					</Tooltip>
 				</div>

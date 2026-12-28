@@ -47,6 +47,15 @@ export function acquireEnchantLock(outPath: string): () => void {
 	return acquireFileLock(lockPath, `World enchant "${outPath}"`);
 }
 
+export function worldGuardLockPathForBundle(bundlePath: string): string {
+	return replaceBundleSuffix(resolve(bundlePath), '.world.lock');
+}
+
+export function acquireWorldGuardLock(bundlePath: string): () => void {
+	const lockPath = worldGuardLockPathForBundle(bundlePath);
+	return acquireFileLock(lockPath, `World "${bundlePath}"`);
+}
+
 export interface EnchantSessionStore {
 	readonly tracePath: string;
 	readonly checkpointPath: string;

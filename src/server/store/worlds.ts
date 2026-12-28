@@ -8,18 +8,28 @@ import {
 } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import YAML from 'yaml';
-import { LockError, writeFileAtomic } from '../../locks.ts';
-import { isRunLocked } from '../../runs/layout.ts';
+import { isFileLocked, LockError, writeFileAtomic } from '../../locks.ts';
+import {
+	acquireFlatAndFolderRunLock,
+	acquireRunLock,
+	deletePinnedRunStorage,
+	type RunPaths,
+	resolveRunPaths,
+} from '../../runs/layout.ts';
 import {
 	findWorldYamlPath,
 	hashSource,
 	listWorlds,
 } from '../../world/bundle.ts';
+import {
+	acquireWorldGuardLock,
+	enchantLockPathForBundle,
+} from '../../world/enchant/checkpoint.ts';
 import { type WorldSource, WorldSourceSchema } from '../../world/schema.ts';
 import type { ActiveEnchantState } from '../jobs/enchantJob.ts';
 import type { ActiveRunState } from '../jobs/runJob.ts';
 import { isFile, listIds, parseJsonlLines, REPO_ROOT } from './fs.ts';
-import { deleteRunFiles, listRunIds, summarizeRun } from './runs.ts';
+import { listRunIds, summarizeRun } from './runs.ts';
 
 interface ParsedWorldYaml {
 	title?: unknown;
@@ -151,6 +161,8 @@ export function summarizeWorld(
 		readCheckpointSummary(name);
 	const isEnchanting =
 		activeEnchant?.world === name && activeEnchant.status === 'running';
+	const externalEnchanting =
+		!isEnchanting && isFileLocked(enchantLockPathForBundle(bundlePath));
 
 	if (!hasBundle) {
 		const { hasWorldYaml, parsedWorld } = readWorldSource(name);
@@ -178,6 +190,7 @@ export function summarizeWorld(
 			checkpointStage,
 			checkpointAuditPass,
 			isEnchanting,
+			externalEnchanting,
 		};
 	}
 
@@ -223,6 +236,7 @@ export function summarizeWorld(
 		checkpointStage,
 		checkpointAuditPass,
 		isEnchanting,
+		externalEnchanting,
 	};
 }
 
@@ -247,6 +261,10 @@ export function readWorldDetail(
 
 	const { enchantEntries, rawEnchantJsonl } = readEnchantTrace(name);
 	const checkpoint = readCheckpointSummary(name);
+	const isServerEnchanting =
+		activeEnchant?.world === name && activeEnchant.status === 'running';
+	const externalEnchanting =
+		!isServerEnchanting && isFileLocked(enchantLockPathForBundle(bundlePath));
 
 	return {
 		name,
@@ -260,10 +278,8 @@ export function readWorldDetail(
 		enchantEntries,
 		rawEnchantJsonl,
 		checkpoint,
-		activeEnchant:
-			activeEnchant?.world === name && activeEnchant.status === 'running'
-				? activeEnchant
-				: null,
+		activeEnchant: isServerEnchanting ? activeEnchant : null,
+		externalEnchanting,
 	};
 }
 
@@ -332,55 +348,102 @@ export function deleteWorldFiles(
 	name: string,
 	activeRun: ActiveRunState | null,
 ): { deleted: boolean; deletedRunIds: string[] } {
+	const bundlePath = resolve(
+		REPO_ROOT,
+		'.alice/bundles',
+		`${name}.bundle.yaml`,
+	);
 	const runsRoot = resolve(REPO_ROOT, '.alice/runs');
-	const worldRunIds: string[] = [];
-	for (const runId of listRunIds(activeRun)) {
-		const summary = summarizeRun(runId, activeRun);
-		if (summary.world === name) {
-			if (isRunLocked(runId, runsRoot)) {
+	const releaseWorldGuard = acquireWorldGuardLock(bundlePath);
+	const pinnedRuns: { runId: string; paths: RunPaths }[] = [];
+	const runLockReleases: (() => void)[] = [];
+
+	const releaseAll = () => {
+		for (const release of runLockReleases.reverse()) release();
+		runLockReleases.length = 0;
+		releaseWorldGuard();
+	};
+
+	try {
+		for (const runId of listRunIds(activeRun)) {
+			const summary = summarizeRun(runId, activeRun);
+			if (summary.world !== name) continue;
+			const paths = resolveRunPaths(runId, runsRoot);
+			if (!paths) {
 				throw new LockError(
-					resolve(runsRoot, runId, '.lock'),
-					`Cannot delete "${name}" while run "${runId}" is locked by another process.`,
+					resolve(runsRoot, runId),
+					`Cannot delete "${name}" while run "${runId}" is changing on disk.`,
 				);
 			}
-			worldRunIds.push(runId);
-		}
-	}
-
-	const existingPath = findWorldYamlPath(name, resolve(REPO_ROOT, 'worlds'));
-	const bundleFiles = [
-		resolve(REPO_ROOT, '.alice/bundles', `${name}.bundle.yaml`),
-		resolve(REPO_ROOT, '.alice/bundles', `${name}.enchant.jsonl`),
-		resolve(REPO_ROOT, '.alice/bundles', `${name}.checkpoint.json`),
-	];
-
-	let deleted = false;
-	if (existingPath && isFile(existingPath)) {
-		rmSync(existingPath, { force: true });
-		deleted = true;
-		const worldDir = dirname(existingPath);
-		try {
-			if (existsSync(worldDir) && readdirSync(worldDir).length === 0) {
-				rmdirSync(worldDir);
+			if (paths.layout === 'folder') {
+				runLockReleases.push(acquireRunLock(runId, runsRoot));
+			} else {
+				runLockReleases.push(acquireFlatAndFolderRunLock(runId, runsRoot));
 			}
-		} catch {
-			// Leave directory if non-empty or already removed
+			const rechecked = resolveRunPaths(runId, runsRoot);
+			if (
+				!rechecked ||
+				rechecked.layout !== paths.layout ||
+				rechecked.dir !== paths.dir ||
+				rechecked.lockPath !== paths.lockPath
+			) {
+				throw new LockError(
+					paths.lockPath,
+					`Cannot delete "${name}" while run "${runId}" changed layout concurrently.`,
+				);
+			}
+			pinnedRuns.push({ runId, paths: rechecked });
 		}
-	}
-	for (const filePath of bundleFiles) {
-		if (isFile(filePath)) {
-			rmSync(filePath, { force: true });
-			deleted = true;
+	} catch (err) {
+		releaseAll();
+		if (err instanceof LockError) {
+			throw new LockError(
+				err.lockPath,
+				`Cannot delete "${name}" while a run is locked by another process.`,
+				err.holderPid,
+			);
 		}
+		throw err;
 	}
 
-	const deletedRunIds: string[] = [];
-	for (const runId of worldRunIds) {
-		if (deleteRunFiles(runId)) {
-			deletedRunIds.push(runId);
-			deleted = true;
-		}
-	}
+	try {
+		const existingPath = findWorldYamlPath(name, resolve(REPO_ROOT, 'worlds'));
+		const bundleFiles = [
+			bundlePath,
+			resolve(REPO_ROOT, '.alice/bundles', `${name}.enchant.jsonl`),
+			resolve(REPO_ROOT, '.alice/bundles', `${name}.checkpoint.json`),
+		];
 
-	return { deleted, deletedRunIds };
+		let deleted = false;
+		if (existingPath && isFile(existingPath)) {
+			rmSync(existingPath, { force: true });
+			deleted = true;
+			const worldDir = dirname(existingPath);
+			try {
+				if (existsSync(worldDir) && readdirSync(worldDir).length === 0) {
+					rmdirSync(worldDir);
+				}
+			} catch {
+				// Leave directory if non-empty or already removed
+			}
+		}
+		for (const filePath of bundleFiles) {
+			if (isFile(filePath)) {
+				rmSync(filePath, { force: true });
+				deleted = true;
+			}
+		}
+
+		const deletedRunIds: string[] = [];
+		for (const { runId, paths } of pinnedRuns) {
+			if (deletePinnedRunStorage(paths)) {
+				deletedRunIds.push(runId);
+				deleted = true;
+			}
+		}
+
+		return { deleted, deletedRunIds };
+	} finally {
+		releaseAll();
+	}
 }

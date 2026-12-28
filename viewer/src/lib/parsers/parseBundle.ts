@@ -160,6 +160,7 @@ export function parseBundleData(input: {
 	rawEnchantJsonl?: string | null;
 	checkpoint?: CheckpointSummary;
 	activeEnchant?: ActiveEnchantState | null;
+	externalEnchanting?: boolean;
 }): ParsedBundle {
 	const raw =
 		typeof input.bundle === 'object' && input.bundle !== null
@@ -278,5 +279,6 @@ export function parseBundleData(input: {
 			checkpointAuditPass: null,
 		},
 		activeEnchant: input.activeEnchant ?? null,
+		externalEnchanting: Boolean(input.externalEnchanting),
 	};
 }
