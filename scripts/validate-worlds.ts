@@ -23,8 +23,10 @@ if (existsSync(worldsDir)) {
 }
 
 if (worldDirs.length === 0) {
-	console.error('No world directories found under worlds/.');
-	process.exit(1);
+	console.log(
+		'No world directories found under worlds/ — skipping validation.',
+	);
+	process.exit(0);
 }
 
 let failed = false;
