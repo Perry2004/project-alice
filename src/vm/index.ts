@@ -12,7 +12,11 @@ import type { VM as Guest, VMOptions } from '@earendil-works/gondolin';
 import { resolveQemuBinary } from 'qemu-portable';
 import { acquireFileLockWithWait } from '../locks.ts';
 import { createLogger } from '../logger.ts';
-import { cloneBaseImage, ensureProvisionedBaseImage } from './provision.ts';
+import {
+	createRunDiskOverlay,
+	ensureProvisionedBaseImage,
+	verifyQcow2BackingFile,
+} from './provision.ts';
 import { connectMonitor, type Monitor } from './qmp.ts';
 
 const log = createLogger('vm:boot');
@@ -90,7 +94,7 @@ async function prepareVmImage(params: {
 			imagePath: assetDir,
 			autoRestart: false,
 			rootDiskPath: disk,
-			rootDiskFormat: 'raw' as const,
+			rootDiskFormat: 'qcow2' as const,
 			virtioSocketPath: resolve(dir, 'ctrl'),
 			virtioFsSocketPath: resolve(dir, 'fs'),
 			virtioSshSocketPath: resolve(dir, 'ssh'),
@@ -142,7 +146,7 @@ export async function boot(
 	const dir = mkdtempSync(resolve(root, 'vm-'));
 	const disk = diskOptions?.diskPath
 		? resolve(diskOptions.diskPath)
-		: resolve(dir, 'disk.ext4');
+		: resolve(dir, 'disk.qcow2');
 	if (diskOptions?.diskPath) {
 		mkdirSync(dirname(disk), { recursive: true, mode: 0o700 });
 	}
@@ -183,8 +187,11 @@ export async function boot(
 	}
 	try {
 		const resume = Boolean(diskOptions?.resume);
-		if (resume && !existsSync(disk)) {
-			throw Error(`Saved VM disk not found at ${disk}`);
+		if (resume) {
+			if (!existsSync(disk)) {
+				throw Error(`Saved VM disk not found at ${disk}`);
+			}
+			verifyQcow2BackingFile(disk, imageTool.path);
 		}
 		const { VM, sandbox, cachePath } = await prepareVmImage({
 			root,
@@ -199,7 +206,7 @@ export async function boot(
 			throw Error('VM boot cancelled');
 		}
 		if (cachePath) {
-			cloneBaseImage(cachePath, disk);
+			createRunDiskOverlay(cachePath, disk, imageTool.path);
 		}
 		const guestQemuPath = createGuestQemuWrapper(
 			dir,
