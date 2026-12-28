@@ -2,11 +2,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createOpenAI } from '@ai-sdk/openai';
 import { Command, CommanderError, Option } from 'commander';
 import { z } from 'zod';
+import { resolveBundleLocation } from './world/bundle.ts';
+import { registerEnchantCommand } from './world/enchant/cli.ts';
 import {
-	defaultBundlePath,
-	resolveBundleLocation,
-	resolveWorldLocation,
-} from './world/bundle.ts';
+	parseTimeJumpSpec,
+	type TimeJumpSpec,
+	validateTimeNote,
+} from './world/runtime/time.ts';
 
 export const DEFAULT_MODEL_ALIAS = 'local-instruct';
 export const DEFAULT_INFERENCE_URL = 'http://llm.home.arpa:8080/v1';
@@ -49,6 +51,7 @@ export interface StartConfig extends ProxySettings {
 	resumeRunId?: string;
 	rerunRunId?: string;
 	worldSource?: 'snapshot' | 'latest';
+	timeJump?: { spec: TimeJumpSpec; note?: string };
 	cliExplicit?: {
 		model?: boolean;
 		worldModel?: boolean;
@@ -187,62 +190,6 @@ export function openaiProviderOptions(thinking: ThinkingLevel) {
 	};
 }
 
-function registerEnchantCommand(
-	program: Command,
-	onParsed: (config: CliConfig) => void,
-) {
-	program
-		.command('enchant')
-		.description('Enchant a world definition into a bundle')
-		.addOption(
-			envOption(
-				'--world <name-or-path>',
-				'World name or YAML path',
-				'ALICE_WORLD',
-			),
-		)
-		.option('--out <path>', 'Output bundle path')
-		.addOption(baseUrlOption())
-		.addOption(
-			envOption(
-				'--enchant-model <id>',
-				'World enchantment model ID',
-				'ALICE_ENCHANT_MODEL',
-			),
-		)
-		.addOption(thinkingOption())
-		.option(
-			'-f, --force',
-			'Ignore any saved checkpoint and enchant from scratch',
-			false,
-		)
-		.action(
-			(opts: {
-				world?: string;
-				out?: string;
-				baseUrl?: string;
-				enchantModel?: string;
-				thinking: ThinkingLevel;
-				force: boolean;
-			}) => {
-				const proxy = readProxySettings(opts.baseUrl);
-				const { worldPath, worldName } = resolveWorldLocation(opts.world);
-				onParsed({
-					...proxy,
-					mode: 'enchant',
-					enchantModel: requireModel(
-						opts.enchantModel,
-						'--enchant-model / ALICE_ENCHANT_MODEL',
-					),
-					thinking: opts.thinking,
-					worldPath,
-					outPath: opts.out ?? defaultBundlePath(worldName),
-					force: opts.force,
-				});
-			},
-		);
-}
-
 interface RawPromptOptions {
 	world?: string;
 	bundle?: string;
@@ -260,12 +207,33 @@ interface RawPromptOptions {
 	resume?: string;
 	rerun?: string;
 	worldSource: 'snapshot' | 'latest';
+	time?: string;
+	timeNote?: string;
+}
+
+function parseTimeJumpOptions(opts: RawPromptOptions, cmd: Command) {
+	const hasTime =
+		cmd.getOptionValueSource('time') === 'cli' || opts.time !== undefined;
+	const hasTimeNote =
+		cmd.getOptionValueSource('timeNote') === 'cli' ||
+		opts.timeNote !== undefined;
+	if (hasTimeNote && !hasTime) {
+		throw Error('--time-note requires --time.');
+	}
+	if (hasTime && !opts.resume) {
+		throw Error('--time can only be used with --resume.');
+	}
+	if (!hasTime) return undefined;
+	const spec = parseTimeJumpSpec(opts.time ?? '');
+	const note = validateTimeNote(opts.timeNote);
+	return { spec, ...(note ? { note } : {}) };
 }
 
 function parsePromptOptions(opts: RawPromptOptions, cmd: Command): StartConfig {
 	if (opts.resume && opts.rerun) {
 		throw Error('Cannot combine --resume and --rerun.');
 	}
+	const timeJump = parseTimeJumpOptions(opts, cmd);
 	const { ALICE_DECISION_API_KEY } = process.env;
 	const proxy = readProxySettings(opts.baseUrl);
 	const isFromPrior = Boolean(opts.resume || opts.rerun);
@@ -351,6 +319,7 @@ function parsePromptOptions(opts: RawPromptOptions, cmd: Command): StartConfig {
 		...(opts.resume ? { resumeRunId: opts.resume.trim() } : {}),
 		...(opts.rerun ? { rerunRunId: opts.rerun.trim() } : {}),
 		worldSource: opts.worldSource,
+		...(timeJump ? { timeJump } : {}),
 		cliExplicit: {
 			model: modelExplicit,
 			worldModel: worldModelExplicit,
@@ -445,6 +414,14 @@ function registerPromptCommand(
 				.choices(['snapshot', 'latest'])
 				.default('snapshot'),
 		)
+		.option(
+			'--time <offset-or-iso>',
+			'Advance simulation clock on --resume (e.g. +30m, 2h, 1d, 2h30m, or ISO-8601 UTC)',
+		)
+		.option(
+			'--time-note <text>',
+			'World-only narrative note for a --time jump (hidden from the guest agent)',
+		)
 		.action((opts: RawPromptOptions, cmd: Command) => {
 			onParsed(parsePromptOptions(opts, cmd));
 		});
@@ -455,9 +432,19 @@ export function parseCli(argv = process.argv.slice(2)): CliConfig {
 	let parsed: CliConfig | undefined;
 
 	const program = new Command('alice').exitOverride();
-	registerEnchantCommand(program, (config) => {
-		parsed = config;
-	});
+	registerEnchantCommand(
+		program,
+		{
+			envOption,
+			baseUrlOption,
+			thinkingOption,
+			readProxySettings,
+			requireModel,
+		},
+		(config) => {
+			parsed = config;
+		},
+	);
 	registerPromptCommand(program, (config) => {
 		parsed = config;
 	});

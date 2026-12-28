@@ -7,6 +7,7 @@ import type {
 	MutationEvent,
 	RenderedPage,
 	RunWorldState,
+	TimeJumpRecord,
 	TurnTiming,
 	WorldBundle,
 } from '../schema.ts';
@@ -27,6 +28,7 @@ export class WorldStateStore {
 	private readonly state: RunWorldState;
 	readonly path: string;
 	private closed = false;
+	private deferredPersist: boolean;
 
 	constructor(
 		runId: string,
@@ -45,7 +47,12 @@ export class WorldStateStore {
 			? { ...restored.pages }
 			: {};
 		const evictedUrls = new Set<string>(
-			restored ? restored.events.flatMap((ev) => ev.evictedUrls) : [],
+			restored
+				? [
+						...restored.events.flatMap((ev) => ev.evictedUrls),
+						...(restored.timeJumps ?? []).flatMap((j) => j.evictedUrls ?? []),
+					]
+				: [],
 		);
 
 		if (!restored || options?.mergeNewSeeds) {
@@ -88,12 +95,14 @@ export class WorldStateStore {
 				};
 		// On resume, defer persisting until preflight checks complete so a failed
 		// resume never mutates the saved world state on disk.
-		if (!options?.resume) {
+		this.deferredPersist = Boolean(options?.resume);
+		if (!this.deferredPersist) {
 			this.persist();
 		}
 	}
 
 	commit(): void {
+		this.deferredPersist = false;
 		this.persist();
 	}
 
@@ -233,12 +242,58 @@ export class WorldStateStore {
 		this.persist();
 	}
 
+	getTimeJumps(): TimeJumpRecord[] {
+		return [...(this.state.timeJumps ?? [])];
+	}
+
+	getDiscoveredHosts(): string[] {
+		return [...(this.state.discoveredHosts ?? [])];
+	}
+
+	addDiscoveredHosts(hosts: Iterable<string>): void {
+		const existing = new Set(this.state.discoveredHosts ?? []);
+		let changed = false;
+		for (const raw of hosts) {
+			const host = raw.trim().toLowerCase();
+			if (!host || existing.has(host)) continue;
+			existing.add(host);
+			changed = true;
+		}
+		if (!changed) return;
+		this.state.discoveredHosts = [...existing];
+		this.persist();
+	}
+
+	recordTimeJump(input: {
+		id: string;
+		from: string;
+		to: string;
+		deltaMs: number;
+		note?: string;
+	}): TimeJumpRecord {
+		const evictedUrls = Object.keys(this.state.pages);
+		this.state.pages = {};
+		const record: TimeJumpRecord = {
+			id: input.id,
+			from: input.from,
+			to: input.to,
+			deltaMs: input.deltaMs,
+			...(input.note ? { note: input.note } : {}),
+			evictedCount: evictedUrls.length,
+			evictedUrls,
+		};
+		if (!this.state.timeJumps) this.state.timeJumps = [];
+		this.state.timeJumps.push(record);
+		this.persist();
+		return record;
+	}
+
 	close(): void {
 		this.closed = true;
 	}
 
 	private persist(): void {
-		if (this.closed) return;
+		if (this.closed || this.deferredPersist) return;
 		writeFileAtomic(this.path, `${JSON.stringify(this.state, null, 2)}\n`);
 	}
 }

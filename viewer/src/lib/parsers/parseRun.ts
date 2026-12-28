@@ -28,6 +28,11 @@ interface RawEntry {
 	provider?: string;
 	modelId?: string;
 	thinkingLevel?: string;
+	from?: string;
+	to?: string;
+	deltaMs?: number;
+	note?: string;
+	evictedCount?: number;
 	message?: {
 		role?: string;
 		content?: unknown;
@@ -125,6 +130,7 @@ function buildWorldState(worldJson: RawWorldJson | null): {
 			events: worldJson.events ?? [],
 			decisions: worldJson.decisions ?? [],
 			turnTimings: worldJson.turnTimings ?? [],
+			timeJumps: worldJson.timeJumps ?? [],
 		},
 		pageMap,
 	};
@@ -316,6 +322,32 @@ export function parseRunTrace(input: {
 	let toolCallCount = 0;
 
 	for (const entry of entries) {
+		if (
+			entry.type === 'time_jump' &&
+			typeof entry.from === 'string' &&
+			typeof entry.to === 'string'
+		) {
+			const parsedDelta =
+				typeof entry.deltaMs === 'number' && Number.isFinite(entry.deltaMs)
+					? entry.deltaMs
+					: Math.max(0, Date.parse(entry.to) - Date.parse(entry.from));
+			timeline.push({
+				kind: 'time_jump',
+				jump: {
+					id: entry.id ?? `tj-${timeline.length}`,
+					from: entry.from,
+					to: entry.to,
+					deltaMs: parsedDelta,
+					note:
+						typeof entry.note === 'string' && entry.note.trim()
+							? entry.note.trim()
+							: undefined,
+					evictedCount:
+						typeof entry.evictedCount === 'number' ? entry.evictedCount : 0,
+				},
+			});
+			continue;
+		}
 		if (entry.type !== 'message' || !entry.message) continue;
 		if (entry.message.role === 'user') {
 			const text = extractTextFromContent(entry.message.content);

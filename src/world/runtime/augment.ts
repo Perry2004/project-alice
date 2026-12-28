@@ -7,7 +7,8 @@ import {
 	type ThinkingLevel,
 } from '../../config.ts';
 import { extractHtmlPreview, isHtmlContentType } from '../../gateway/fetch.ts';
-import type { LoreEntry, RenderedPage } from '../schema.ts';
+import type { LoreEntry, RenderedPage, TimeJumpRecord } from '../schema.ts';
+import { summarizeTimeJumpsForPrompt } from './time.ts';
 
 const AUGMENT_MAX_STEPS = 10;
 
@@ -35,6 +36,7 @@ export function createAugmenter(
 		brief: string;
 		lore: LoreEntry[];
 		relatedPages: RenderedPage[];
+		timeJumps?: TimeJumpRecord[];
 	}): Promise<AugmentResult> {
 		let doc = input.originalBody;
 		const appliedEdits: string[] = [];
@@ -145,6 +147,9 @@ Rules:
 					summary: p.summary,
 					facts: p.facts,
 				})),
+				...(input.timeJumps && input.timeJumps.length > 0
+					? { timeJumps: summarizeTimeJumpsForPrompt(input.timeJumps) }
+					: {}),
 			},
 			null,
 			2,

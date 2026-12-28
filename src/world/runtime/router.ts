@@ -13,6 +13,7 @@ import {
 	type WorldBundle,
 } from '../schema.ts';
 import type { WorldStateStore } from './state.ts';
+import { summarizeTimeJumpsForPrompt } from './time.ts';
 
 const DecisionOutputSchema = z.object({
 	action: DecisionActionSchema,
@@ -201,6 +202,7 @@ export function createDecisionRouter(
 				summary: ev.summary,
 			}));
 		const linkedFrom = store.findPagesLinkingTo(input.url, input.isPrivate);
+		const timeJumps = store.getTimeJumps();
 
 		const statePayload = JSON.stringify(
 			{
@@ -237,6 +239,9 @@ export function createDecisionRouter(
 				loreIndex,
 				pageIndex,
 				recentEvents,
+				...(timeJumps.length > 0
+					? { timeJumps: summarizeTimeJumpsForPrompt(timeJumps) }
+					: {}),
 			},
 			null,
 			2,

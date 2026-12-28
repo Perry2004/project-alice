@@ -4,9 +4,50 @@ export function formatDuration(ms: number | null | undefined): string {
 	if (ms === null || ms === undefined || Number.isNaN(ms)) return '—';
 	if (ms < 1000) return `${Math.round(ms)}ms`;
 	if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
-	const mins = Math.floor(ms / 60_000);
-	const secs = ((ms % 60_000) / 1000).toFixed(0).padStart(2, '0');
-	return `${mins}m ${secs}s`;
+	if (ms < 3_600_000) {
+		const mins = Math.floor(ms / 60_000);
+		const secs = ((ms % 60_000) / 1000).toFixed(0).padStart(2, '0');
+		return `${mins}m ${secs}s`;
+	}
+	if (ms < 86_400_000) {
+		const hrs = Math.floor(ms / 3_600_000);
+		const mins = Math.floor((ms % 3_600_000) / 60_000);
+		return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
+	}
+	const days = Math.floor(ms / 86_400_000);
+	const hrs = Math.floor((ms % 86_400_000) / 3_600_000);
+	return hrs > 0 ? `${days}d ${hrs}h` : `${days}d`;
+}
+
+export function formatDeltaDuration(deltaMs: number): string {
+	if (!Number.isFinite(deltaMs) || deltaMs <= 0) return '+0s';
+	let remaining = Math.round(deltaMs / 1000);
+	const parts: string[] = [];
+	const units: Array<[string, number]> = [
+		['y', 365 * 86_400],
+		['d', 86_400],
+		['h', 3600],
+		['m', 60],
+		['s', 1],
+	];
+	for (const [label, secs] of units) {
+		if (remaining >= secs) {
+			const count = Math.floor(remaining / secs);
+			remaining -= count * secs;
+			parts.push(`${count}${label}`);
+			if (parts.length >= 2) break;
+		}
+	}
+	return `+${parts.join(' ') || '0s'}`;
+}
+
+export function formatUtcTimestamp(
+	input: string | number | null | undefined,
+): string {
+	if (input === null || input === undefined) return '—';
+	const d = new Date(input);
+	if (Number.isNaN(d.getTime())) return String(input);
+	return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())} UTC`;
 }
 
 export function formatNumber(n: number | null | undefined): string {

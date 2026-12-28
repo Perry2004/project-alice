@@ -13,6 +13,7 @@ import {
 	loadBundle,
 	resolveWorldLocation,
 } from '../world/bundle.ts';
+import { resolveTimeJumpTarget } from '../world/runtime/time.ts';
 import type { WorldBundle } from '../world/schema.ts';
 import {
 	acquireRunLock,
@@ -27,8 +28,10 @@ import {
 	isRunResumable,
 	loadBundleSnapshot,
 	type RunMeta,
+	readResumeClockState,
 	readRunMeta,
 	redactSecrets,
+	repairResumeTranscript,
 	saveBundleSnapshot,
 	updateRunMeta,
 	writeRunMeta,
@@ -43,6 +46,7 @@ export interface CliRunPlan {
 	resume: boolean;
 	mergeNewSeeds: boolean;
 	initialClockMs?: number;
+	resumeTimeJump?: { targetMs: number; note?: string };
 	piSessionFile?: string;
 	piSyncedBytes?: number;
 	previousMeta?: RunMeta;
@@ -137,6 +141,21 @@ function prepareCliResume(cli: StartConfig, rawRunId: string): CliRunPlan {
 			: meta.decisionModel;
 		const thinking = exp.thinking ? cli.thinking : meta.thinking;
 		const previousMeta: RunMeta = { ...meta };
+		const clockState = readResumeClockState(
+			runId,
+			meta,
+			Date.parse(bundle.now),
+		);
+		const currentClockMs = clockState.effectiveClockMs;
+		const resumeTimeJump = cli.timeJump
+			? {
+					targetMs: resolveTimeJumpTarget(cli.timeJump.spec, currentClockMs)
+						.toMs,
+					note: cli.timeJump.note,
+				}
+			: undefined;
+
+		repairResumeTranscript(runId, clockState.missingSessionJump);
 
 		updateRunMeta(runId, {
 			status: 'running',
@@ -168,7 +187,8 @@ function prepareCliResume(cli: StartConfig, rawRunId: string): CliRunPlan {
 			},
 			resume: true,
 			mergeNewSeeds: worldSource === 'latest',
-			initialClockMs: meta.lastWorldClockMs,
+			initialClockMs: currentClockMs,
+			...(resumeTimeJump ? { resumeTimeJump } : {}),
 			piSessionFile: meta.piSessionFile,
 			piSyncedBytes: meta.piSyncedBytes,
 			previousMeta,

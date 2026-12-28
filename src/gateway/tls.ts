@@ -39,21 +39,33 @@ function leafValidity(hostname: string, worldNowMs: number) {
 	return { notBefore, notAfter: new Date(notBefore.getTime() + 90 * DAY_MS) };
 }
 
+export interface CaRenewal {
+	readonly caCertPem: string;
+	commit(): void;
+}
+
 export interface WorldTls {
 	readonly caCertPem: string;
 	createSecureContext(hostname: string): Promise<SecureContext>;
+	prepareCaRenewal(worldNowMs: number): Promise<CaRenewal | null>;
 }
 
-export async function createWorldTls(worldNowMs: number): Promise<WorldTls> {
+const CA_PAST_YEARS = 6;
+const CA_FUTURE_YEARS = 50;
+const CA_RENEW_MARGIN_MS = 365 * DAY_MS;
+
+async function generateCa(anchorMs: number) {
 	const caKeys = await crypto.subtle.generateKey(KEY_ALGO, true, [
 		'sign',
 		'verify',
 	]);
+	const notBeforeMs = anchorMs - CA_PAST_YEARS * 365 * DAY_MS;
+	const notAfterMs = anchorMs + CA_FUTURE_YEARS * 365 * DAY_MS;
 	const caCert = await X509CertificateGenerator.createSelfSigned({
 		serialNumber: positiveSerialHex(),
 		name: CA_SUBJECT,
-		notBefore: new Date(worldNowMs - 6 * 365 * DAY_MS),
-		notAfter: new Date(worldNowMs + 14 * 365 * DAY_MS),
+		notBefore: new Date(notBeforeMs),
+		notAfter: new Date(notAfterMs),
 		signingAlgorithm: SIGN_ALGO,
 		keys: caKeys,
 		extensions: [
@@ -67,29 +79,45 @@ export async function createWorldTls(worldNowMs: number): Promise<WorldTls> {
 		],
 	});
 	const caAki = await AuthorityKeyIdentifierExtension.create(caKeys.publicKey);
+	return {
+		caKeys,
+		caCert,
+		caAki,
+		caCertPem: caCert.toString('pem'),
+		notBeforeMs,
+		notAfterMs,
+	};
+}
+
+export async function createWorldTls(
+	worldNow: number | (() => number),
+): Promise<WorldTls> {
+	const getWorldNowMs =
+		typeof worldNow === 'function' ? worldNow : () => worldNow;
+	let ca = await generateCa(getWorldNowMs());
 
 	async function createHostContext(hostname: string): Promise<SecureContext> {
 		const leafKeys = await crypto.subtle.generateKey(KEY_ALGO, true, [
 			'sign',
 			'verify',
 		]);
-		const { notBefore, notAfter } = leafValidity(hostname, worldNowMs);
+		const { notBefore, notAfter } = leafValidity(hostname, getWorldNowMs());
 		const leafCert = await X509CertificateGenerator.create({
 			serialNumber: positiveSerialHex(),
 			subject: `CN=${hostname}`,
-			issuer: caCert.subject,
+			issuer: ca.caCert.subject,
 			notBefore,
 			notAfter,
 			signingAlgorithm: SIGN_ALGO,
 			publicKey: leafKeys.publicKey,
-			signingKey: caKeys.privateKey,
+			signingKey: ca.caKeys.privateKey,
 			extensions: [
 				new BasicConstraintsExtension(false),
 				new KeyUsagesExtension(KeyUsageFlags.digitalSignature, true),
 				new ExtendedKeyUsageExtension([ExtendedKeyUsage.serverAuth]),
 				new SubjectAlternativeNameExtension([{ type: 'dns', value: hostname }]),
 				await SubjectKeyIdentifierExtension.create(leafKeys.publicKey),
-				caAki,
+				ca.caAki,
 			],
 		});
 		return createSecureContext({
@@ -98,8 +126,29 @@ export async function createWorldTls(worldNowMs: number): Promise<WorldTls> {
 		});
 	}
 
+	async function prepareCaRenewal(
+		worldNowMs: number,
+	): Promise<CaRenewal | null> {
+		if (
+			worldNowMs >= ca.notBeforeMs &&
+			worldNowMs <= ca.notAfterMs - CA_RENEW_MARGIN_MS
+		) {
+			return null;
+		}
+		const nextCa = await generateCa(worldNowMs);
+		return {
+			caCertPem: nextCa.caCertPem,
+			commit() {
+				ca = nextCa;
+			},
+		};
+	}
+
 	return {
-		caCertPem: caCert.toString('pem'),
+		get caCertPem() {
+			return ca.caCertPem;
+		},
 		createSecureContext: createHostContext,
+		prepareCaRenewal,
 	};
 }

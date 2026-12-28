@@ -17,7 +17,12 @@ import {
 } from './runtime/request.ts';
 import { createDecisionRouter } from './runtime/router.ts';
 import { WorldStateStore } from './runtime/state.ts';
-import type { SiteBlueprint, TurnTiming, WorldBundle } from './schema.ts';
+import type {
+	SiteBlueprint,
+	TimeJumpRecord,
+	TurnTiming,
+	WorldBundle,
+} from './schema.ts';
 
 export type {
 	WorldActivityEvent,
@@ -71,19 +76,32 @@ function restoreVisitedState(
 	for (const url of store.listVisitedUrls()) {
 		seenInRun.add(url);
 	}
+	for (const host of store.getDiscoveredHosts()) {
+		if (!isExternalRuleHost(bundle, host)) {
+			worldHosts.add(host);
+		}
+	}
+	const backfilled: string[] = [];
 	for (const page of store.listAllPages()) {
 		if (page.origin === 'seed') continue;
 		seenInRun.add(page.url);
 		if (
 			page.origin === 'generate' &&
 			bundle.routing.external === 'unreachable' &&
-			!isExternalRuleHost(bundle, page.host)
+			!isExternalRuleHost(bundle, page.host) &&
+			!worldHosts.has(page.host)
 		) {
 			worldHosts.add(page.host);
+			backfilled.push(page.host);
 		}
 		if (page.origin === 'generate') {
-			addDiscoveredWorldHosts(bundle, worldHosts, page.body);
+			backfilled.push(
+				...addDiscoveredWorldHosts(bundle, worldHosts, page.body),
+			);
 		}
+	}
+	if (backfilled.length > 0) {
+		store.addDiscoveredHosts(backfilled);
 	}
 }
 
@@ -98,6 +116,100 @@ async function waitSyntheticLatency(
 		await delay(remaining);
 		remaining = deadline - clock.now().getTime();
 	}
+}
+
+async function executeWorldRequest(
+	rt: WorldRuntime,
+	req: WorldRequest,
+	href: string,
+): Promise<WorldResponse | undefined> {
+	const startedAt = performance.now();
+	const reqId = randomUUID().slice(0, 8);
+	const method = req.method.toUpperCase();
+	const isGet = method === 'GET' || method === 'HEAD';
+	const host = new URL(href).hostname.toLowerCase();
+	const hostEpoch = rt.mutationEpoch.get(host) ?? 0;
+	const cacheEpoch = rt.getCacheEpoch();
+
+	const outcome: RequestOutcomeFns = {
+		emitStage: (stage) => {
+			rt.onActivity?.({ phase: 'stage', id: reqId, method, url: href, stage });
+		},
+		finish: (action, source, reason, response) => {
+			const durationMs = Math.round(performance.now() - startedAt);
+			const at = rt.clock.now().toISOString();
+			const turnIndex = rt.getActiveTurnIndex();
+			rt.store.recordDecision({
+				at,
+				method,
+				url: href,
+				action,
+				source,
+				reason,
+				durationMs,
+				...(turnIndex !== undefined ? { turnIndex } : {}),
+				...(response ? { response } : {}),
+			});
+			rt.onActivity?.({
+				phase: 'done',
+				id: reqId,
+				at,
+				method,
+				url: href,
+				action,
+				source,
+				durationMs,
+				reason,
+			});
+			if (!rt.settings.interactive && source !== 'cache') {
+				log.info(
+					{
+						action,
+						source,
+						method,
+						url: sanitizeLogUrl(href),
+						durationMs,
+					},
+					'World routing decision',
+				);
+			}
+		},
+	};
+
+	if (
+		!rt.worldHosts.has(host) &&
+		(rt.bundle.routing.external === 'unreachable' ||
+			matchesAnyDomain(host, rt.bundle.routing.block))
+	) {
+		outcome.finish('unreachable', 'rule', 'Blocked by routing rules');
+		return undefined;
+	}
+
+	if (isGet) {
+		const cached = rt.store.getPage(href);
+		if (cached) {
+			outcome.finish('passthrough', 'cache');
+			return toHttpResponse(cached);
+		}
+		const cachedStatic = rt.staticCache.get(href);
+		if (cachedStatic) {
+			outcome.finish('passthrough', 'static');
+			return cachedStatic;
+		}
+	}
+
+	return rt.clock.wait(() =>
+		executeRoutedRequest(
+			rt,
+			req,
+			href,
+			method,
+			host,
+			hostEpoch,
+			cacheEpoch,
+			outcome,
+		),
+	);
 }
 
 export function createWorld(
@@ -137,6 +249,7 @@ export function createWorld(
 		restoreVisitedState(store, bundle, worldHosts, seenInRun);
 	}
 	let activeTurnIndex: number | undefined;
+	let cacheEpoch = 0;
 
 	const rt: WorldRuntime = {
 		settings,
@@ -150,6 +263,7 @@ export function createWorld(
 		worldHosts,
 		pendingGets,
 		mutationEpoch,
+		getCacheEpoch: () => cacheEpoch,
 		staticCache,
 		getActiveTurnIndex: () => activeTurnIndex,
 		onActivity,
@@ -169,89 +283,6 @@ export function createWorld(
 		'World initialized',
 	);
 
-	async function executeRequest(
-		req: WorldRequest,
-		href: string,
-	): Promise<WorldResponse | undefined> {
-		const startedAt = performance.now();
-		const reqId = randomUUID().slice(0, 8);
-		const method = req.method.toUpperCase();
-		const isGet = method === 'GET' || method === 'HEAD';
-		const host = new URL(href).hostname.toLowerCase();
-		const hostEpoch = mutationEpoch.get(host) ?? 0;
-
-		const outcome: RequestOutcomeFns = {
-			emitStage: (stage) => {
-				onActivity?.({ phase: 'stage', id: reqId, method, url: href, stage });
-			},
-			finish: (action, source, reason, response) => {
-				const durationMs = Math.round(performance.now() - startedAt);
-				const at = clock.now().toISOString();
-				const turnIndex = rt.getActiveTurnIndex();
-				store.recordDecision({
-					at,
-					method,
-					url: href,
-					action,
-					source,
-					reason,
-					durationMs,
-					...(turnIndex !== undefined ? { turnIndex } : {}),
-					...(response ? { response } : {}),
-				});
-				onActivity?.({
-					phase: 'done',
-					id: reqId,
-					at,
-					method,
-					url: href,
-					action,
-					source,
-					durationMs,
-					reason,
-				});
-				if (!settings.interactive && source !== 'cache') {
-					log.info(
-						{
-							action,
-							source,
-							method,
-							url: sanitizeLogUrl(href),
-							durationMs,
-						},
-						'World routing decision',
-					);
-				}
-			},
-		};
-
-		if (
-			!worldHosts.has(host) &&
-			(bundle.routing.external === 'unreachable' ||
-				matchesAnyDomain(host, bundle.routing.block))
-		) {
-			outcome.finish('unreachable', 'rule', 'Blocked by routing rules');
-			return undefined;
-		}
-
-		if (isGet) {
-			const cached = store.getPage(href);
-			if (cached) {
-				outcome.finish('passthrough', 'cache');
-				return toHttpResponse(cached);
-			}
-			const cachedStatic = staticCache.get(href);
-			if (cachedStatic) {
-				outcome.finish('passthrough', 'static');
-				return cachedStatic;
-			}
-		}
-
-		return clock.wait(() =>
-			executeRoutedRequest(rt, req, href, method, host, hostEpoch, outcome),
-		);
-	}
-
 	return {
 		files: bundle.home,
 		clock,
@@ -265,6 +296,32 @@ export function createWorld(
 			activeTurnIndex = index;
 		},
 		recordTurnTiming: (timing: TurnTiming) => store.recordTurnTiming(timing),
+		advanceTime(targetMs: number, note?: string): TimeJumpRecord {
+			const { fromMs, toMs, deltaMs } = clock.advanceTo(targetMs);
+			cacheEpoch += 1;
+			staticCache.clear();
+			pendingGets.clear();
+			for (const [host, epoch] of mutationEpoch) {
+				mutationEpoch.set(host, epoch + 1);
+			}
+			const record = store.recordTimeJump({
+				id: `tj-${randomUUID().slice(0, 8)}`,
+				from: new Date(fromMs).toISOString(),
+				to: new Date(toMs).toISOString(),
+				deltaMs,
+				note: note?.trim() || undefined,
+			});
+			log.info(
+				{
+					from: record.from,
+					to: record.to,
+					deltaMs: record.deltaMs,
+					evictedCount: record.evictedCount,
+				},
+				'World clock advanced',
+			);
+			return record;
+		},
 		commitState: () => store.commit(),
 		close: () => store.close(),
 		async handle(req: WorldRequest): Promise<WorldResponse | undefined> {
@@ -279,7 +336,7 @@ export function createWorld(
 			if (isGet) {
 				let work = pendingGets.get(href);
 				if (!work) {
-					const created = executeRequest(req, href).finally(() => {
+					const created = executeWorldRequest(rt, req, href).finally(() => {
 						if (pendingGets.get(href) === created) {
 							pendingGets.delete(href);
 						}
@@ -290,7 +347,7 @@ export function createWorld(
 				response = await work;
 				if (response) seenInRun.add(href);
 			} else {
-				response = await executeRequest(req, href);
+				response = await executeWorldRequest(rt, req, href);
 			}
 
 			if (!response) return undefined;

@@ -1,36 +1,36 @@
 import { EventEmitter } from 'node:events';
 import { resolve } from 'node:path';
 import { HTTPException } from 'hono/http-exception';
-import {
-	type PiJsonEvent,
-	type RpcAgentSession,
-	startRpcAgent,
-} from '../../agent.ts';
+import { type RpcAgentSession, startRpcAgent } from '../../agent.ts';
 import { createLogger } from '../../logger.ts';
 import { type RunMeta, redactSecrets } from '../../runs/meta.ts';
 import { countPersistedAssistantTurns } from '../../runs/sessionSync.ts';
 import { bootWorldSession } from '../../vm/session.ts';
-import type { WorldActivityEvent } from '../../world/index.ts';
-import type { TurnTiming } from '../../world/schema.ts';
+import type { TimeJumpSpec } from '../../world/runtime/time.ts';
+import type { TimeJumpRecord, TurnTiming } from '../../world/schema.ts';
+import { handlePiEvent, handleWorldActivity } from './runEvents.ts';
+import {
+	armIdleShutdown,
+	clearIdleShutdown,
+	resolveVmIdleTimeoutMs,
+} from './runIdleTimeout.ts';
 import {
 	type ActiveRunState,
-	applyPiEventToLiveTurn,
-	applyWorldActivityToLiveTurn,
 	cloneLiveTurn,
 	createLiveTurn,
-	formatPauseDetail,
 	type LiveTurnSnapshot,
 	latestPauseDetail,
 	type RunStreamEvent,
 } from './runLiveState.ts';
 import {
-	closeAndFinalizeRun,
 	type PreparedRunLaunch,
 	prepareFreshRun,
 	prepareResumeRun,
 	type ResumeRunInput,
 	type StartRunInput,
 } from './runPrepare.ts';
+import { executeRunShutdown } from './runShutdown.ts';
+import { executeRunTimeJump } from './runTimeJump.ts';
 
 export type {
 	ActiveRunState,
@@ -43,13 +43,14 @@ export type {
 } from './runLiveState.ts';
 
 const log = createLogger('server:run');
-const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
 
 interface InternalRunJob {
 	state: ActiveRunState;
 	runsDir: string;
+	sessionPath: string;
 	resume: boolean;
 	ready: boolean;
+	timeJumpPromise?: Promise<unknown>;
 	previousMeta?: RunMeta;
 	redact: (text: string) => string;
 	releaseLock: () => void;
@@ -58,6 +59,11 @@ interface InternalRunJob {
 	rpc?: RpcAgentSession;
 	monitor?: { elapsed(): number; pausedMs(): number };
 	getWorldNowMs?: () => number;
+	advanceTime?: (input: {
+		spec: TimeJumpSpec;
+		note?: string;
+		onBeforeMutate?: () => void;
+	}) => Promise<TimeJumpRecord>;
 	setActiveTurnIndex?: (index: number | undefined) => void;
 	recordTurnTiming?: (timing: TurnTiming) => void;
 	turnCounter: number;
@@ -81,54 +87,45 @@ function emitRun(job: InternalRunJob, ev: RunStreamEvent) {
 	job.bus.emit('event', ev);
 }
 
-function finishTurnTiming(job: InternalRunJob): void {
-	const start = job.activeTurnStart;
-	job.setActiveTurnIndex?.(undefined);
-	if (!start || !job.monitor || !job.recordTurnTiming) return;
-	job.activeTurnStart = undefined;
-	job.recordTurnTiming({
-		turnIndex: start.turnIndex,
-		guestMs: Math.max(0, Math.round(job.monitor.elapsed() - start.guestMs)),
-		realMs: Math.max(0, Math.round(performance.now() - start.wallMs)),
-		pausedMs: Math.max(0, Math.round(job.monitor.pausedMs() - start.pausedMs)),
-	});
-}
-
-function handleWorldActivity(
-	job: InternalRunJob,
-	event: WorldActivityEvent,
-): void {
-	if (job.closing) return;
-	const resolvedToolCallId = applyWorldActivityToLiveTurn(job.liveTurn, event);
-	if (job.state.vmPaused) {
-		const nextDetail =
-			event.phase === 'stage'
-				? formatPauseDetail(event)
-				: latestPauseDetail(job.liveTurn);
-		if (job.state.vmPauseDetail !== nextDetail) {
-			job.state.vmPauseDetail = nextDetail;
-			emitRun(job, { type: 'state', state: { ...job.state } });
-		}
-	}
-	emitRun(job, {
-		type: 'world',
-		event: { ...event, toolCallId: resolvedToolCallId },
+function endActiveRunDetached(runId: string, reason: string) {
+	void endActiveRun(runId, reason).catch((err) => {
+		log.error({ err, runId, reason }, 'Background run shutdown failed');
 	});
 }
 
 function scheduleIdleShutdown(job: InternalRunJob) {
-	if (job.idleTimer) clearTimeout(job.idleTimer);
-	job.state.lastActivityAt = Date.now();
-	job.idleTimer = setTimeout(() => {
-		if (activeRun === job && job.state.status === 'idle') {
-			void endActiveRun(job.state.runId, 'Idle timeout (15 minutes)');
+	armIdleShutdown(job, {
+		isActive: () => activeRun === job,
+		onTimeout: (reason) => {
+			log.info(
+				{
+					runId: job.state.runId,
+					idleTimeoutMs: job.state.idleTimeoutMs,
+					reason,
+				},
+				'Auto-shutting down idle VM session',
+			);
+			endActiveRunDetached(job.state.runId, reason);
+		},
+	});
+}
+
+function syncWorldClockSnapshot(job: InternalRunJob) {
+	try {
+		const nowMs = job.getWorldNowMs?.();
+		if (nowMs !== undefined) {
+			job.state.worldClockMs = nowMs;
+			job.state.worldClockSyncedAt = Date.now();
 		}
-	}, IDLE_TIMEOUT_MS);
-	job.idleTimer.unref();
+	} catch {
+		// ignore if clock not started
+	}
 }
 
 export function getActiveRunState(): ActiveRunState | null {
-	return activeRun ? { ...activeRun.state } : null;
+	if (!activeRun) return null;
+	syncWorldClockSnapshot(activeRun);
+	return { ...activeRun.state };
 }
 
 export function subscribeRun(
@@ -137,6 +134,7 @@ export function subscribeRun(
 ): (() => void) | null {
 	if (!activeRun || activeRun.state.runId !== runId) return null;
 	const job = activeRun;
+	syncWorldClockSnapshot(job);
 	const wrapped = (ev: RunStreamEvent) => {
 		try {
 			listener(ev);
@@ -191,9 +189,11 @@ async function bootAndAttachRunJob(
 			onVmCreated: (close) => {
 				job.closeVm = close;
 			},
-			onActivity: (event) => handleWorldActivity(job, event),
+			onActivity: (event) =>
+				handleWorldActivity(job, event, (ev) => emitRun(job, ev)),
 			onPauseChange: (paused) => {
 				if (job.closing) return;
+				syncWorldClockSnapshot(job);
 				job.state.vmPaused = paused;
 				job.state.vmPausedSince = paused ? Date.now() : undefined;
 				job.state.vmPauseDetail = paused
@@ -204,12 +204,15 @@ async function bootAndAttachRunJob(
 		});
 		if (!session) return;
 
-		const { scene, vm, monitor, close } = session;
+		const { scene, vm, monitor, close, advanceTime } = session;
 		job.monitor = monitor;
 		job.getWorldNowMs = () => scene.now().getTime();
+		job.advanceTime = advanceTime;
 		job.setActiveTurnIndex = scene.setActiveTurnIndex;
 		job.recordTurnTiming = scene.recordTurnTiming;
 		job.closeScene = scene.close;
+		job.state.worldClockMs = scene.now().getTime();
+		job.state.worldClockSyncedAt = Date.now();
 		if (resume) {
 			job.turnCounter = Math.max(
 				scene.lastTurnIndex,
@@ -223,7 +226,11 @@ async function bootAndAttachRunJob(
 			runId,
 			{
 				onEvent(event) {
-					handlePiEvent(job, rpc, event);
+					handlePiEvent(job, rpc, event, {
+						emit: (ev) => emitRun(job, ev),
+						scheduleIdleShutdown: () => scheduleIdleShutdown(job),
+						clearIdleShutdown: () => clearIdleShutdown(job),
+					});
 				},
 				onExit(err) {
 					if (job.closing) return;
@@ -232,7 +239,7 @@ async function bootAndAttachRunJob(
 						job.state.error = err.message;
 						emitRun(job, { type: 'error', message: err.message });
 					}
-					void endActiveRun(runId, err ? err.message : 'Guest Pi exited');
+					endActiveRunDetached(runId, err ? err.message : 'Guest Pi exited');
 				},
 			},
 			runsDir,
@@ -274,7 +281,12 @@ async function bootAndAttachRunJob(
 		job.state.error = msg;
 		emitRun(job, { type: 'error', message: msg });
 		emitRun(job, { type: 'state', state: { ...job.state } });
-		await endActiveRun(runId, msg, { skipBootWait: true });
+		await endActiveRun(runId, msg, { skipBootWait: true }).catch((closeErr) => {
+			log.error(
+				{ err: closeErr, runId },
+				'Failed to clean up after run boot failure',
+			);
+		});
 	}
 }
 
@@ -299,9 +311,12 @@ function launchPreparedRun(
 			status: 'booting',
 			startedAt: new Date().toISOString(),
 			lastActivityAt: Date.now(),
-			idleTimeoutMs: IDLE_TIMEOUT_MS,
+			idleTimeoutMs: resolveVmIdleTimeoutMs(),
+			worldClockMs: launch.initialClockMs ?? Date.parse(launch.bundle.now),
+			worldClockSyncedAt: Date.now(),
 		},
 		runsDir: launch.runsDir,
+		sessionPath: launch.paths.sessionPath,
 		resume: launch.resume,
 		ready: false,
 		previousMeta: launch.previousMeta,
@@ -346,71 +361,6 @@ export function resumeRunJob(
 	return launchPreparedRun(prepareResumeRun(runId, input, repoRoot), repoRoot);
 }
 
-function handlePiEvent(
-	job: InternalRunJob,
-	rpc: RpcAgentSession,
-	event: PiJsonEvent,
-) {
-	job.state.lastActivityAt = Date.now();
-	applyPiEventToLiveTurn(job.liveTurn, event);
-	switch (event.type) {
-		case 'response':
-			if (event.command === 'prompt' && event.success === false) {
-				job.liveTurn = createLiveTurn();
-				if (!job.closing && job.state.status !== 'ended') {
-					job.state.status = 'idle';
-					scheduleIdleShutdown(job);
-					emitRun(job, {
-						type: 'error',
-						message: event.error || 'Agent rejected prompt.',
-					});
-					emitRun(job, { type: 'state', state: { ...job.state } });
-				}
-			}
-			break;
-		case 'agent_start':
-			if (job.state.status !== 'running') {
-				job.state.status = 'running';
-				emitRun(job, { type: 'state', state: { ...job.state } });
-			}
-			break;
-		case 'turn_start':
-			if (job.state.status !== 'running') {
-				job.state.status = 'running';
-				emitRun(job, { type: 'state', state: { ...job.state } });
-			}
-			finishTurnTiming(job);
-			if (job.monitor) {
-				job.turnCounter += 1;
-				job.setActiveTurnIndex?.(job.turnCounter);
-				job.activeTurnStart = {
-					turnIndex: job.turnCounter,
-					wallMs: performance.now(),
-					guestMs: job.monitor.elapsed(),
-					pausedMs: job.monitor.pausedMs(),
-				};
-			}
-			break;
-		case 'turn_end':
-		case 'agent_end':
-			finishTurnTiming(job);
-			break;
-		case 'agent_settled':
-			finishTurnTiming(job);
-			job.liveTurn = createLiveTurn();
-			if (!job.closing && job.state.status !== 'ended') {
-				job.state.status = 'idle';
-				scheduleIdleShutdown(job);
-				emitRun(job, { type: 'state', state: { ...job.state } });
-				void rpc.flushSync().then(() => {
-					emitRun(job, { type: 'sync' });
-				});
-			}
-			break;
-	}
-	emitRun(job, { type: 'pi', event });
-}
-
 export function sendRunMessage(runId: string, message: string): ActiveRunState {
 	if (!activeRun || activeRun.state.runId !== runId) {
 		throw new HTTPException(404, {
@@ -419,14 +369,15 @@ export function sendRunMessage(runId: string, message: string): ActiveRunState {
 	}
 	if (
 		activeRun.closing ||
+		activeRun.timeJumpPromise !== undefined ||
 		activeRun.state.status !== 'idle' ||
 		!activeRun.rpc
 	) {
 		throw new HTTPException(409, {
-			message: `Session is currently ${activeRun.closing ? 'closing' : activeRun.state.status}; wait until idle.`,
+			message: `Session is currently ${activeRun.closing ? 'closing' : activeRun.timeJumpPromise !== undefined ? 'advancing time' : activeRun.state.status}; wait until idle.`,
 		});
 	}
-	if (activeRun.idleTimer) clearTimeout(activeRun.idleTimer);
+	clearIdleShutdown(activeRun);
 	const safeMessage = activeRun.redact(message);
 	activeRun.state.status = 'running';
 	activeRun.state.lastActivityAt = Date.now();
@@ -450,6 +401,23 @@ export function sendRunMessage(runId: string, message: string): ActiveRunState {
 	return { ...activeRun.state };
 }
 
+export async function advanceRunTime(
+	runId: string,
+	input: { time: string; note?: string },
+): Promise<{ run: ActiveRunState; jump: TimeJumpRecord }> {
+	if (!activeRun || activeRun.state.runId !== runId) {
+		throw new HTTPException(404, {
+			message: 'No active VM session for this run.',
+		});
+	}
+	const job = activeRun;
+	return executeRunTimeJump(job, runId, input, {
+		emit: (ev) => emitRun(job, ev),
+		scheduleIdleShutdown: () => scheduleIdleShutdown(job),
+		failClosed: (reason) => endActiveRunDetached(runId, reason),
+	});
+}
+
 export function keepAliveRun(runId: string): ActiveRunState {
 	if (!activeRun || activeRun.state.runId !== runId) {
 		throw new HTTPException(404, {
@@ -459,6 +427,7 @@ export function keepAliveRun(runId: string): ActiveRunState {
 	if (activeRun.closing || activeRun.state.status === 'ended') {
 		throw new HTTPException(409, { message: 'Session is already ending.' });
 	}
+	syncWorldClockSnapshot(activeRun);
 	if (activeRun.state.status === 'idle') {
 		scheduleIdleShutdown(activeRun);
 	} else {
@@ -481,46 +450,29 @@ export function abortRunTurn(runId: string): void {
 export async function endActiveRun(
 	runId?: string,
 	reason?: string,
-	options?: { skipBootWait?: boolean },
+	options?: { skipBootWait?: boolean; rejectDuringTimeJump?: boolean },
 ): Promise<void> {
 	if (!activeRun) return;
 	if (runId && activeRun.state.runId !== runId) return;
 	const job = activeRun;
 	if (job.closePromise) return job.closePromise;
+	if (options?.rejectDuringTimeJump && job.timeJumpPromise !== undefined) {
+		throw new HTTPException(409, {
+			message:
+				'Cannot end session while a time jump is in progress. Wait a moment and try again.',
+		});
+	}
 	job.closing = true;
-	if (job.idleTimer) clearTimeout(job.idleTimer);
+	clearIdleShutdown(job);
 
-	job.closePromise = (async () => {
-		try {
-			if (!options?.skipBootWait && !job.closeVm && job.bootPromise) {
-				await job.bootPromise.catch(() => {});
-			}
-			finishTurnTiming(job);
-			const finalized = await closeAndFinalizeRun({
-				runId: job.state.runId,
-				runsDir: job.runsDir,
-				ready: job.ready,
-				resume: job.resume,
-				previousMeta: job.previousMeta,
-				stateStatus: job.state.status,
-				stateError: job.state.error,
-				reason,
-				getWorldNowMs: job.getWorldNowMs,
-				rpc: job.rpc,
-				closeVm: job.closeVm,
-				closeScene: job.closeScene,
-			});
-			job.state.status = finalized.status;
-			if (finalized.error) job.state.error = finalized.error;
-
-			emitRun(job, { type: 'sync' });
-			emitRun(job, { type: 'ended', reason: finalized.closeError ?? reason });
-			job.bus.removeAllListeners();
+	job.closePromise = executeRunShutdown(job, {
+		reason,
+		skipBootWait: options?.skipBootWait,
+		emit: (ev) => emitRun(job, ev),
+		onDetach: () => {
 			if (activeRun === job) activeRun = null;
-		} finally {
-			job.releaseLock();
-		}
-	})();
+		},
+	});
 
 	return job.closePromise;
 }
