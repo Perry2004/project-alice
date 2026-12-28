@@ -11,7 +11,7 @@ import {
 export const DEFAULT_MODEL_ALIAS = 'local-instruct';
 export const DEFAULT_INFERENCE_URL = 'http://llm.home.arpa:8080/v1';
 export const DEFAULT_HOSTNAME = 'workstation';
-export const DEFAULT_USERNAME = 'alice';
+export const DEFAULT_USERNAME = 'user';
 
 export const THINKING_LEVELS = [
 	'off',

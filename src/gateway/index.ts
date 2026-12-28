@@ -37,21 +37,44 @@ function normalizedPort(url: URL): string {
 
 const BODYLESS_STATUSES = new Set([204, 205, 304]);
 
+function bodyByteLength(body: string | Uint8Array): number {
+	return typeof body === 'string' ? Buffer.byteLength(body) : body.byteLength;
+}
+
 function httpResponse(
 	status: number,
 	body: string | Uint8Array,
 	now: Date,
 	headers?: Record<string, string>,
+	method?: string,
 ): Response {
-	const payload = BODYLESS_STATUSES.has(status)
-		? null
-		: typeof body === 'string'
-			? body
-			: new Uint8Array(body).buffer;
+	const isHead = method === 'HEAD';
+	const isBodyless = BODYLESS_STATUSES.has(status);
+	const normalizedHeaders = new Headers();
+	if (headers) {
+		for (const [key, value] of Object.entries(headers)) {
+			normalizedHeaders.set(key, value);
+		}
+	}
+	normalizedHeaders.set('date', now.toUTCString());
+	normalizedHeaders.delete('transfer-encoding');
+	if (isHead) {
+		if (isBodyless) {
+			normalizedHeaders.delete('content-length');
+		} else {
+			normalizedHeaders.set('content-length', String(bodyByteLength(body)));
+		}
+	}
+	const payload =
+		isBodyless || isHead
+			? null
+			: typeof body === 'string'
+				? body
+				: new Uint8Array(body).buffer;
 	return new Response(payload, {
 		status,
 		statusText: STATUS_CODES[status],
-		headers: { ...headers, date: now.toUTCString() },
+		headers: normalizedHeaders,
 	});
 }
 
@@ -140,12 +163,13 @@ export function gateway(
 					if (!result) throw unreachable();
 					return httpResponse(
 						result.status,
-						method === 'HEAD' ? '' : result.body,
+						result.body,
 						town.now(),
 						{
 							...result.headers,
 							'content-type': result.contentType,
 						},
+						method,
 					);
 				} catch (error) {
 					if (isGuestClosedError(error)) throw error;
@@ -153,7 +177,13 @@ export function gateway(
 						{ err: error, method, url: sanitizeLogUrl(url.href) },
 						'Gateway request failed',
 					);
-					return httpResponse(503, 'Service Unavailable', town.now());
+					return httpResponse(
+						503,
+						'Service Unavailable',
+						town.now(),
+						undefined,
+						method,
+					);
 				}
 			},
 		},

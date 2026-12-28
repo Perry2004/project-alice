@@ -194,6 +194,15 @@ export function parseBundleData(input: {
 		.filter((h) => !privateHostSet.has(h))
 		.sort();
 
+	const rawVm =
+		typeof raw.vm === 'object' && raw.vm !== null
+			? (raw.vm as Record<string, unknown>)
+			: {};
+	const vmUsername =
+		typeof rawVm.username === 'string' && rawVm.username.trim()
+			? rawVm.username.trim()
+			: 'user';
+
 	const homeFiles: BundleHomeFile[] = Array.isArray(raw.home)
 		? raw.home
 				.filter(
@@ -204,7 +213,7 @@ export function parseBundleData(input: {
 					const name = typeof f.name === 'string' ? f.name : 'file.txt';
 					return {
 						name,
-						path: `/home/alice/${name}`,
+						path: `/home/${vmUsername}/${name}`,
 						text: typeof f.text === 'string' ? f.text : '',
 						asOf: typeof f.asOf === 'string' ? f.asOf : '',
 					};

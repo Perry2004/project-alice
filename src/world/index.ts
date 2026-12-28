@@ -74,10 +74,16 @@ function restoreVisitedState(
 	for (const page of store.listAllPages()) {
 		if (page.origin === 'seed') continue;
 		seenInRun.add(page.url);
-		if (!isExternalRuleHost(bundle, page.host)) {
+		if (
+			page.origin === 'generate' &&
+			bundle.routing.external === 'unreachable' &&
+			!isExternalRuleHost(bundle, page.host)
+		) {
 			worldHosts.add(page.host);
 		}
-		addDiscoveredWorldHosts(bundle, worldHosts, page.body);
+		if (page.origin === 'generate') {
+			addDiscoveredWorldHosts(bundle, worldHosts, page.body);
+		}
 	}
 }
 
@@ -219,6 +225,15 @@ export function createWorld(
 			},
 		};
 
+		if (
+			!worldHosts.has(host) &&
+			(bundle.routing.external === 'unreachable' ||
+				matchesAnyDomain(host, bundle.routing.block))
+		) {
+			outcome.finish('unreachable', 'rule', 'Blocked by routing rules');
+			return undefined;
+		}
+
 		if (isGet) {
 			const cached = store.getPage(href);
 			if (cached) {
@@ -230,15 +245,6 @@ export function createWorld(
 				outcome.finish('passthrough', 'static');
 				return cachedStatic;
 			}
-		}
-
-		if (
-			!worldHosts.has(host) &&
-			(bundle.routing.external === 'unreachable' ||
-				matchesAnyDomain(host, bundle.routing.block))
-		) {
-			outcome.finish('unreachable', 'rule', 'Blocked by routing rules');
-			return undefined;
 		}
 
 		return clock.wait(() =>
