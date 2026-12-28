@@ -1,4 +1,5 @@
 import {
+	Cpu,
 	Globe,
 	Layers,
 	Monitor,
@@ -368,7 +369,17 @@ export function AppSidebar({
 															) : null}
 														</div>
 
-														<div className="text-xs text-muted-foreground truncate">
+														{run.model && run.model !== 'unknown' && (
+															<div
+																className="flex items-center gap-1 text-[11px] font-mono text-muted-foreground min-w-0"
+																title={run.model}
+															>
+																<Cpu className="size-3 shrink-0 opacity-70" />
+																<span className="truncate">{run.model}</span>
+															</div>
+														)}
+
+														<div className="text-xs text-muted-foreground/80 truncate">
 															{run.promptPreview ||
 																formatIsoShort(run.timestamp)}
 														</div>
