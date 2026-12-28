@@ -6,7 +6,7 @@ export const GATEWAY_LAN_IP = '192.168.127.1';
 export const DNS_CACHE_MAX_ENTRIES = 2048;
 
 // Standard public cloud/hosting /16 prefixes for virtual world domains so
-// fictional hosts resolve to realistic web-server IPs (never DoD/bogon/RFC1918).
+// fictional public hosts resolve to realistic web-server IPs (never DoD/bogon/RFC1918).
 const VIRTUAL_IPV4_PREFIXES: readonly (readonly [number, number])[] = [
 	[18, 144],
 	[35, 160],
@@ -26,15 +26,50 @@ const VIRTUAL_IPV4_PREFIXES: readonly (readonly [number, number])[] = [
 	[188, 166],
 ];
 
+// RFC 1918 /16 prefix for private/internal virtual domains (.lan, .internal,
+// .local, .corp, .home, .intranet, .private, .home.arpa, or single-label).
+// Kept disjoint from Gondolin's 192.168.127.0/24 guest subnet (gateway .1,
+// guest .3) and QEMU slirp's 10.0.2.0/24 so traffic routes cleanly through the
+// gateway and ALICE's transparent proxy.
+const PRIVATE_VIRTUAL_IPV4_PREFIXES: readonly (readonly [number, number])[] = [
+	[10, 24],
+];
+
+const PRIVATE_TLDS = new Set([
+	'lan',
+	'internal',
+	'local',
+	'corp',
+	'home',
+	'intranet',
+	'private',
+]);
+
+export function isPrivateHostname(hostname: string): boolean {
+	const normalized = hostname.trim().replace(/\.+$/, '').toLowerCase();
+	if (!normalized) return false;
+	const dot = normalized.lastIndexOf('.');
+	if (dot === -1) return true;
+	if (normalized === 'home.arpa' || normalized.endsWith('.home.arpa')) {
+		return true;
+	}
+	return PRIVATE_TLDS.has(normalized.slice(dot + 1));
+}
+
 function hashToVirtualIpv4(
 	seed: string,
 	isOccupied: (ip: string) => boolean,
+	options?: {
+		prefixes?: readonly (readonly [number, number])[];
+		expectedRange?: 'unicast' | 'private';
+	},
 ): ipaddr.IPv4 {
+	const prefixes = options?.prefixes ?? VIRTUAL_IPV4_PREFIXES;
+	const expectedRange = options?.expectedRange ?? 'unicast';
 	for (let attempt = 0; attempt < 1024; attempt++) {
 		const digest = createHash('sha256').update(`${seed}:${attempt}`).digest();
 		const [p0, p1] =
-			VIRTUAL_IPV4_PREFIXES[(digest[0] ?? 0) % VIRTUAL_IPV4_PREFIXES.length] ??
-			([159, 65] as const);
+			prefixes[(digest[0] ?? 0) % prefixes.length] ?? ([159, 65] as const);
 		const ip = new ipaddr.IPv4([
 			p0,
 			p1,
@@ -42,7 +77,7 @@ function hashToVirtualIpv4(
 			2 + ((digest[2] ?? 0) % 250),
 		]);
 		const formatted = ip.toString();
-		if (ip.range() === 'unicast' && !isOccupied(formatted)) {
+		if (ip.range() === expectedRange && !isOccupied(formatted)) {
 			return ip;
 		}
 	}
@@ -116,7 +151,7 @@ export function createHostRegistry(
 	}
 
 	function allocateVirtualIp(hostname: string): string {
-		const normalized = hostname.toLowerCase();
+		const normalized = hostname.trim().replace(/\.+$/, '').toLowerCase();
 		const existing = virtualHostToIp.get(normalized);
 		if (existing && !externalIps.has(existing)) return existing;
 		if (existing) {
@@ -127,6 +162,12 @@ export function createHostRegistry(
 		const ip = hashToVirtualIpv4(
 			`world-host:${normalized}`,
 			isOccupied,
+			isPrivateHostname(normalized)
+				? {
+						prefixes: PRIVATE_VIRTUAL_IPV4_PREFIXES,
+						expectedRange: 'private',
+					}
+				: undefined,
 		).toString();
 		worldIps.add(ip);
 		virtualHostToIp.set(normalized, ip);
