@@ -1,6 +1,7 @@
 import {
 	ChevronDown,
 	ChevronUp,
+	Cpu,
 	HardDrive,
 	Info,
 	Layers,
@@ -92,6 +93,10 @@ export function RunHeader({
 	const statusUi = liveState ? RUN_STATUS_UI[liveState.status] : null;
 	const isExternalRun = !isLiveRun && Boolean(trace.isLocked);
 	const resumeReason = resumeDisabledReason(trace, hasOtherActiveRun);
+	const modelName =
+		(trace.model && trace.model !== 'unknown'
+			? trace.model
+			: liveState?.model) || trace.model;
 
 	return (
 		<div className="sticky top-0 z-20 border-b border-border/60 bg-background/85 backdrop-blur-md">
@@ -111,6 +116,24 @@ export function RunHeader({
 						</Button>
 					) : (
 						<h1 className="text-base font-semibold">Run</h1>
+					)}
+					{modelName && modelName !== 'unknown' && (
+						<Tooltip>
+							<TooltipTrigger
+								render={
+									<Badge
+										variant="outline"
+										className="gap-1.5 font-mono text-xs font-normal max-w-[240px] sm:max-w-[300px] min-w-0 cursor-default"
+									/>
+								}
+							>
+								<Cpu className="size-3 text-muted-foreground shrink-0" />
+								<span className="truncate">{modelName}</span>
+							</TooltipTrigger>
+							<TooltipContent className="font-mono text-xs">
+								{modelName}
+							</TooltipContent>
+						</Tooltip>
 					)}
 					{isLiveRun &&
 						statusUi &&
