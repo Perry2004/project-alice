@@ -18,6 +18,8 @@ export interface WorldFormState {
 	nowUtc: string;
 	originalNowIso?: string;
 	premise: string;
+	vm?: WorldSource['vm'];
+	setup?: WorldSource['setup'];
 	external: ExternalPolicyChoice;
 	explicitEmptyLists?: {
 		passthrough?: boolean;
@@ -134,6 +136,8 @@ export function worldSourceToFormState(
 		nowUtc: isoToUtcInput(source.now),
 		originalNowIso: source.now,
 		premise: source.premise,
+		...(source.vm ? { vm: source.vm } : {}),
+		...(source.setup ? { setup: source.setup } : {}),
 		external: routing?.external ?? 'auto',
 		explicitEmptyLists: {
 			passthrough:
@@ -228,11 +232,31 @@ export function buildWorldSourceFromForm(state: WorldFormState): {
 	};
 	const routing = Object.keys(routingObj).length > 0 ? routingObj : undefined;
 
+	const setup: WorldSource['setup'] | undefined =
+		typeof state.setup === 'string'
+			? state.setup.trim() || undefined
+			: state.setup?.script.trim()
+				? {
+						script: state.setup.script.trim(),
+						...(state.setup.allowHosts && state.setup.allowHosts.length > 0
+							? {
+									allowHosts: state.setup.allowHosts
+										.map((host) => host.trim())
+										.filter(Boolean),
+								}
+							: {}),
+					}
+				: undefined;
+	const vm =
+		state.vm && Object.keys(state.vm).length > 0 ? state.vm : undefined;
+
 	return {
 		source: {
 			...(title ? { title } : {}),
 			now,
 			premise,
+			...(vm ? { vm } : {}),
+			...(setup ? { setup } : {}),
 			...(routing ? { routing } : {}),
 			lore,
 		},

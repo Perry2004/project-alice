@@ -65,6 +65,8 @@ function initialFormForMode(
 			title: editingBundle.title,
 			now: editingBundle.clock,
 			premise: editingBundle.premise,
+			...(editingBundle.vm ? { vm: editingBundle.vm } : {}),
+			...(editingBundle.setup ? { setup: editingBundle.setup } : {}),
 			routing: editingBundle.routing,
 			lore: [],
 		};
@@ -129,6 +131,8 @@ function WorldEditorForm({
 			title: detail.title,
 			now: detail.clock,
 			premise: detail.premise,
+			...(detail.vm ? { vm: detail.vm } : {}),
+			...(detail.setup ? { setup: detail.setup } : {}),
 			routing: detail.routing,
 			lore: [],
 		};

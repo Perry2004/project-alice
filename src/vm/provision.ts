@@ -24,6 +24,19 @@ const setup = readFileSync(
 	'utf8',
 );
 const revision = createHash('sha256').update(setup).digest('hex');
+const MAX_BACKING_CHAIN_DEPTH = 4;
+
+export function isValidCachedImage(filePath: string): boolean {
+	if (!existsSync(filePath)) return false;
+	try {
+		const st = lstatSync(filePath);
+		if (!st.isFile() || st.isSymbolicLink() || st.size <= 0) return false;
+		ensureReadOnly(filePath);
+		return true;
+	} catch {
+		return false;
+	}
+}
 
 function ensureReadOnly(filePath: string): void {
 	try {
@@ -173,6 +186,7 @@ export function createRunDiskOverlay(
 	baseImagePath: string,
 	destPath: string,
 	imageTool: string,
+	backingFormat: 'raw' | 'qcow2' = 'raw',
 ): void {
 	const destDir = realpathSync(dirname(destPath));
 	const canonicalBase = realpathSync(baseImagePath);
@@ -185,7 +199,7 @@ export function createRunDiskOverlay(
 	try {
 		execFileSync(
 			imageTool,
-			['create', '-f', 'qcow2', '-b', backingRef, '-F', 'raw', tempDst],
+			['create', '-f', 'qcow2', '-b', backingRef, '-F', backingFormat, tempDst],
 			{ stdio: 'pipe' },
 		);
 		renameSync(tempDst, destPath);
@@ -199,64 +213,85 @@ export function verifyQcow2BackingFile(
 	diskPath: string,
 	imageTool: string,
 ): void {
-	let parsed: {
-		format?: unknown;
-		'virtual-size'?: unknown;
-		'backing-filename'?: unknown;
-		'backing-filename-format'?: unknown;
-	};
-	try {
-		const raw = execFileSync(
-			imageTool,
-			['info', '-f', 'qcow2', '--output=json', diskPath],
-			{
-				encoding: 'utf8',
-				stdio: ['ignore', 'pipe', 'pipe'],
-			},
-		);
-		parsed = JSON.parse(raw) as typeof parsed;
-	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		throw Error(
-			`Saved VM disk at ${diskPath} is not a valid qcow2 image (${message}).`,
-		);
+	let currentPath = diskPath;
+	let expectedVirtualSize = 0;
+
+	for (let depth = 0; depth < MAX_BACKING_CHAIN_DEPTH; depth++) {
+		let parsed: {
+			format?: unknown;
+			'virtual-size'?: unknown;
+			'backing-filename'?: unknown;
+			'backing-filename-format'?: unknown;
+		};
+		try {
+			const raw = execFileSync(
+				imageTool,
+				['info', '-f', 'qcow2', '--output=json', currentPath],
+				{
+					encoding: 'utf8',
+					stdio: ['ignore', 'pipe', 'pipe'],
+				},
+			);
+			parsed = JSON.parse(raw) as typeof parsed;
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			throw Error(
+				`Saved VM disk at ${currentPath} is not a valid qcow2 image (${message}).`,
+			);
+		}
+		if (parsed.format !== 'qcow2') {
+			throw Error(
+				`Saved VM disk at ${currentPath} has unexpected format "${String(parsed.format)}" (expected qcow2).`,
+			);
+		}
+		const virtualSize =
+			typeof parsed['virtual-size'] === 'number' ? parsed['virtual-size'] : 0;
+		if (expectedVirtualSize > 0 && virtualSize < expectedVirtualSize) {
+			throw Error(
+				`Saved VM disk at ${diskPath} cannot be resumed because its backing layer at ${currentPath} is truncated.`,
+			);
+		}
+		if (expectedVirtualSize === 0) {
+			expectedVirtualSize = virtualSize;
+		}
+		const backingFilename = parsed['backing-filename'];
+		if (typeof backingFilename !== 'string' || backingFilename.length === 0) {
+			throw Error(
+				`Saved VM disk at ${currentPath} is missing its backing image reference and cannot be resumed.`,
+			);
+		}
+		const backingFormat = parsed['backing-filename-format'];
+		if (backingFormat !== 'raw' && backingFormat !== 'qcow2') {
+			throw Error(
+				`Saved VM disk at ${currentPath} has unsupported backing format "${String(backingFormat)}" (expected raw or qcow2).`,
+			);
+		}
+		const canonicalDiskDir = realpathSync(dirname(currentPath));
+		const resolvedBacking = resolve(canonicalDiskDir, backingFilename);
+		let backingStat: ReturnType<typeof statSync>;
+		try {
+			backingStat = statSync(resolvedBacking);
+		} catch {
+			throw Error(
+				`Saved VM disk at ${diskPath} cannot be resumed because its backing image is missing (${resolvedBacking}).`,
+			);
+		}
+		if (!backingStat.isFile() || backingStat.size <= 0) {
+			throw Error(
+				`Saved VM disk at ${diskPath} cannot be resumed because its backing image at ${resolvedBacking} is invalid or empty.`,
+			);
+		}
+		if (backingFormat === 'raw') {
+			if (expectedVirtualSize > 0 && backingStat.size < expectedVirtualSize) {
+				throw Error(
+					`Saved VM disk at ${diskPath} cannot be resumed because its base image at ${resolvedBacking} is invalid or truncated.`,
+				);
+			}
+			return;
+		}
+		currentPath = resolvedBacking;
 	}
-	if (parsed.format !== 'qcow2') {
-		throw Error(
-			`Saved VM disk at ${diskPath} has unexpected format "${String(parsed.format)}" (expected qcow2).`,
-		);
-	}
-	const backingFilename = parsed['backing-filename'];
-	if (typeof backingFilename !== 'string' || backingFilename.length === 0) {
-		throw Error(
-			`Saved VM disk at ${diskPath} is missing its backing image reference and cannot be resumed.`,
-		);
-	}
-	const backingFormat = parsed['backing-filename-format'];
-	if (backingFormat !== 'raw') {
-		throw Error(
-			`Saved VM disk at ${diskPath} has unsupported backing format "${String(backingFormat)}" (expected raw).`,
-		);
-	}
-	const canonicalDiskDir = realpathSync(dirname(diskPath));
-	const resolvedBacking = resolve(canonicalDiskDir, backingFilename);
-	let backingStat: ReturnType<typeof statSync>;
-	try {
-		backingStat = statSync(resolvedBacking);
-	} catch {
-		throw Error(
-			`Saved VM disk at ${diskPath} cannot be resumed because its base image is missing (${resolvedBacking}).`,
-		);
-	}
-	const virtualSize =
-		typeof parsed['virtual-size'] === 'number' ? parsed['virtual-size'] : 0;
-	if (
-		!backingStat.isFile() ||
-		backingStat.size <= 0 ||
-		(virtualSize > 0 && backingStat.size < virtualSize)
-	) {
-		throw Error(
-			`Saved VM disk at ${diskPath} cannot be resumed because its base image at ${resolvedBacking} is invalid or truncated.`,
-		);
-	}
+	throw Error(
+		`Saved VM disk at ${diskPath} exceeds maximum backing chain depth (${MAX_BACKING_CHAIN_DEPTH}).`,
+	);
 }

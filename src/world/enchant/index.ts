@@ -165,6 +165,7 @@ function finalizeEnchantBundle(deps: {
 		now: source.now,
 		premise: source.premise,
 		...(source.vm ? { vm: source.vm } : {}),
+		...(source.setup ? { setup: source.setup } : {}),
 		routing: draft.routing,
 		sites: draft.sites,
 		lore: draft.lore,

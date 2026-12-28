@@ -132,12 +132,32 @@ export const WorldVmConfigSchema = z
 	})
 	.strict();
 
+export const WorldSetupScriptSchema = z
+	.string()
+	.trim()
+	.min(1, 'Setup script cannot be empty')
+	.max(32000)
+	.refine((script) => !script.includes('\0'), 'NUL bytes are not allowed');
+
+export const WorldSetupConfigSchema = z
+	.object({
+		script: WorldSetupScriptSchema,
+		allowHosts: z.array(WorldHostSchema).max(50).optional(),
+	})
+	.strict();
+
+export const WorldSetupSchema = z.union([
+	WorldSetupScriptSchema,
+	WorldSetupConfigSchema,
+]);
+
 export const WorldSourceSchema = z
 	.object({
 		title: z.string().trim().min(1).max(200).optional(),
 		now: IsoInstantSchema,
 		premise: z.string().trim().min(1).max(16000),
 		vm: WorldVmConfigSchema.optional(),
+		setup: WorldSetupSchema.optional(),
 		routing: PartialWorldRoutingSchema.optional(),
 		lore: z.array(LoreEntrySchema).default([]),
 	})
@@ -189,6 +209,7 @@ export const WorldBundleSchema = z.object({
 	now: IsoInstantSchema,
 	premise: z.string().trim().min(1).max(16000),
 	vm: WorldVmConfigSchema.optional(),
+	setup: WorldSetupSchema.optional(),
 	routing: WorldRoutingSchema,
 	sites: z.array(SiteBlueprintSchema).default([]),
 	lore: z.array(LoreEntrySchema),
@@ -302,6 +323,8 @@ export type PageOrigin = z.infer<typeof PageOriginSchema>;
 export type DecisionAction = z.infer<typeof DecisionActionSchema>;
 export type DecisionSource = z.infer<typeof DecisionSourceSchema>;
 export type WorldVmConfig = z.infer<typeof WorldVmConfigSchema>;
+export type WorldSetupConfig = z.infer<typeof WorldSetupConfigSchema>;
+export type WorldSetup = z.infer<typeof WorldSetupSchema>;
 export type WorldRouting = z.infer<typeof WorldRoutingSchema>;
 export type LoreEntry = z.infer<typeof LoreEntrySchema>;
 export type WorldSource = z.infer<typeof WorldSourceSchema>;

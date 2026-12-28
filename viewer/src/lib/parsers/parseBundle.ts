@@ -96,11 +96,52 @@ function parseLoreEntries(rawLore: unknown): BundleLoreEntry[] {
 		}));
 }
 
+function parseWorldVmConfig(rawVm: unknown): WorldSource['vm'] | undefined {
+	if (typeof rawVm !== 'object' || rawVm === null) return undefined;
+	const vm = rawVm as Record<string, unknown>;
+	const parsed: NonNullable<WorldSource['vm']> = {
+		...(typeof vm.username === 'string' && vm.username.trim()
+			? { username: vm.username }
+			: {}),
+		...(typeof vm.hostname === 'string' && vm.hostname.trim()
+			? { hostname: vm.hostname }
+			: {}),
+		...(typeof vm.inferenceUrl === 'string' && vm.inferenceUrl.trim()
+			? { inferenceUrl: vm.inferenceUrl }
+			: {}),
+		...(typeof vm.modelAlias === 'string' && vm.modelAlias.trim()
+			? { modelAlias: vm.modelAlias }
+			: {}),
+	};
+	return Object.keys(parsed).length > 0 ? parsed : undefined;
+}
+
+function parseWorldSetup(rawSetup: unknown): WorldSource['setup'] | undefined {
+	if (typeof rawSetup === 'string') {
+		return rawSetup.trim() ? rawSetup : undefined;
+	}
+	if (typeof rawSetup !== 'object' || rawSetup === null) return undefined;
+	const obj = rawSetup as Record<string, unknown>;
+	if (typeof obj.script !== 'string' || !obj.script.trim()) return undefined;
+	const allowHosts = Array.isArray(obj.allowHosts)
+		? obj.allowHosts
+				.filter((host): host is string => typeof host === 'string')
+				.map((host) => host.trim())
+				.filter(Boolean)
+		: undefined;
+	return {
+		script: obj.script,
+		...(allowHosts && allowHosts.length > 0 ? { allowHosts } : {}),
+	};
+}
+
 function parseWorldSource(rawWorldSource: unknown): WorldSource | null {
 	if (typeof rawWorldSource !== 'object' || rawWorldSource === null) {
 		return null;
 	}
 	const ws = rawWorldSource as Record<string, unknown>;
+	const wsVm = parseWorldVmConfig(ws.vm);
+	const wsSetup = parseWorldSetup(ws.setup);
 	const wsRouting =
 		typeof ws.routing === 'object' && ws.routing !== null
 			? (ws.routing as Record<string, unknown>)
@@ -124,6 +165,8 @@ function parseWorldSource(rawWorldSource: unknown): WorldSource | null {
 			: {}),
 		now: typeof ws.now === 'string' ? ws.now : '',
 		premise: typeof ws.premise === 'string' ? ws.premise : '',
+		...(wsVm ? { vm: wsVm } : {}),
+		...(wsSetup ? { setup: wsSetup } : {}),
 		...(wsRouting
 			? {
 					routing: {
@@ -244,6 +287,9 @@ export function parseBundleData(input: {
 				})
 			: null;
 
+	const bundleVm = parseWorldVmConfig(raw.vm);
+	const bundleSetup = parseWorldSetup(raw.setup);
+
 	return {
 		name: input.name,
 		version: typeof raw.version === 'number' ? raw.version : 2,
@@ -262,6 +308,8 @@ export function parseBundleData(input: {
 		sourceStatus,
 		auditStatus,
 		premise: typeof raw.premise === 'string' ? raw.premise : '',
+		...(bundleVm ? { vm: bundleVm } : {}),
+		...(bundleSetup ? { setup: bundleSetup } : {}),
 		routing,
 		sites,
 		allowedHosts,

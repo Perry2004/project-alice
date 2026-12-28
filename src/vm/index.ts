@@ -12,12 +12,14 @@ import type { VM as Guest, VMOptions } from '@earendil-works/gondolin';
 import { resolveQemuBinary } from 'qemu-portable';
 import { acquireFileLockWithWait } from '../locks.ts';
 import { createLogger } from '../logger.ts';
+import type { WorldSetup } from '../world/schema.ts';
 import {
 	createRunDiskOverlay,
 	ensureProvisionedBaseImage,
 	verifyQcow2BackingFile,
 } from './provision.ts';
 import { connectMonitor, type Monitor } from './qmp.ts';
+import { ensureWorldLayerImage } from './worldLayer.ts';
 
 const log = createLogger('vm:boot');
 
@@ -118,6 +120,7 @@ export async function boot(
 	diskOptions?: {
 		diskPath?: string;
 		resume?: boolean;
+		setup?: WorldSetup;
 		isCancelled?: () => boolean;
 	},
 ) {
@@ -202,11 +205,20 @@ export async function boot(
 			imageToolPath: imageTool.path,
 			isCancelled: diskOptions?.isCancelled,
 		});
-		if (diskOptions?.isCancelled?.()) {
-			throw Error('VM boot cancelled');
-		}
 		if (cachePath) {
-			createRunDiskOverlay(cachePath, disk, imageTool.path);
+			if (diskOptions?.setup) {
+				const layerPath = await ensureWorldLayerImage(
+					sandbox,
+					root,
+					cachePath,
+					diskOptions.setup,
+					imageTool.path,
+					{ isCancelled: diskOptions?.isCancelled },
+				);
+				createRunDiskOverlay(layerPath, disk, imageTool.path, 'qcow2');
+			} else {
+				createRunDiskOverlay(cachePath, disk, imageTool.path, 'raw');
+			}
 		}
 		const guestQemuPath = createGuestQemuWrapper(
 			dir,

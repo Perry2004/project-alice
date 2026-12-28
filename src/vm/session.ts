@@ -82,6 +82,7 @@ export async function bootWorldSession(options: {
 			{
 				diskPath: options.diskPath,
 				resume,
+				setup: bundle.setup,
 				isCancelled: options.isCancelled,
 			},
 		);

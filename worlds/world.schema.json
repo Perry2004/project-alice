@@ -42,6 +42,34 @@
 			},
 			"additionalProperties": false
 		},
+		"setup": {
+			"oneOf": [
+				{
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 32000
+				},
+				{
+					"type": "object",
+					"properties": {
+						"script": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 32000
+						},
+						"allowHosts": {
+							"type": "array",
+							"maxItems": 50,
+							"items": {
+								"type": "string"
+							}
+						}
+					},
+					"required": ["script"],
+					"additionalProperties": false
+				}
+			]
+		},
 		"routing": {
 			"type": "object",
 			"properties": {
