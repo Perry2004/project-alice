@@ -1,15 +1,14 @@
-import { randomUUID } from 'node:crypto';
 import { setDefaultResultOrder } from 'node:dns';
 import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import { runAgent } from './agent.ts';
+import { parseCli } from './config.ts';
+import { prepareCliRun } from './runs/cli.ts';
+import { updateRunMeta, writeRunMeta } from './runs/meta.ts';
 import {
-	DEFAULT_HOSTNAME,
-	DEFAULT_INFERENCE_URL,
-	DEFAULT_MODEL_ALIAS,
-	parseCli,
-} from './config.ts';
+	countPersistedAssistantTurns,
+	type SessionSyncState,
+} from './runs/sessionSync.ts';
 import { bootWorldSession } from './vm/session.ts';
-import { checkBundleStaleness, loadBundle } from './world/bundle.ts';
 import { runEnchant } from './world/enchant/index.ts';
 
 // Avoid Happy Eyeballs falling back to blackholed IPv6 when IPv4 connect takes >250ms.
@@ -23,33 +22,28 @@ const cli = parseCli();
 if (cli.mode === 'enchant') {
 	await runEnchant(cli);
 } else {
-	const bundle = loadBundle(cli.bundlePath);
-	checkBundleStaleness(bundle, cli.worldPath);
+	const plan = prepareCliRun(cli);
+	const {
+		runId,
+		paths,
+		bundle,
+		runConfig,
+		resume,
+		mergeNewSeeds,
+		initialClockMs,
+		piSessionFile,
+		piSyncedBytes,
+		previousMeta,
+		releaseLock,
+	} = plan;
 
-	const runConfig = {
-		...cli,
-		username: bundle.vm?.username ?? cli.username,
-		hostname:
-			cli.hostname === DEFAULT_HOSTNAME && bundle.vm?.hostname
-				? bundle.vm.hostname
-				: cli.hostname,
-		inferenceUrl:
-			cli.inferenceUrl === DEFAULT_INFERENCE_URL && bundle.vm?.inferenceUrl
-				? bundle.vm.inferenceUrl
-				: cli.inferenceUrl,
-		modelAlias:
-			cli.modelAlias === DEFAULT_MODEL_ALIAS && bundle.vm?.modelAlias
-				? bundle.vm.modelAlias
-				: cli.modelAlias,
-	};
-
-	const runId = `${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}`;
 	let cancelled = false;
-	let closeSession: (() => Promise<void>) | undefined;
+	let ready = false;
+	let closeSession: ((opts?: { sync?: boolean }) => Promise<void>) | undefined;
 	let closePromise: Promise<void> | undefined;
-	const closeOnce = () => {
+	const closeOnce = (opts?: { sync?: boolean }) => {
 		if (!closePromise) {
-			closePromise = (closeSession?.() ?? Promise.resolve()).catch(() => {});
+			closePromise = closeSession?.(opts) ?? Promise.resolve();
 		}
 		return closePromise;
 	};
@@ -58,6 +52,11 @@ if (cli.mode === 'enchant') {
 		bundle,
 		bundlePath: runConfig.bundlePath,
 		runId,
+		diskPath: paths.diskPath,
+		worldStatePath: paths.worldPath,
+		resume,
+		mergeNewSeeds,
+		initialClockMs,
 		isCancelled: () => cancelled,
 		onVmCreated: (close) => {
 			closeSession = close;
@@ -69,21 +68,109 @@ if (cli.mode === 'enchant') {
 			if (!closeSession) {
 				await bootPromise.catch(() => {});
 			}
-			await closeOnce();
+			await closeOnce({ sync: false }).catch(() => {});
+			if (!ready && resume && previousMeta) {
+				writeRunMeta(runId, previousMeta);
+			} else {
+				updateRunMeta(runId, {
+					status: 'error',
+					endedAt: new Date().toISOString(),
+					error: 'Interrupted by SIGINT',
+				});
+			}
+			releaseLock();
 			process.exit(130);
 		})();
 	};
 	process.once('SIGINT', onSigint);
 
+	let session: Awaited<typeof bootPromise> = null;
+	let runError: string | undefined;
+	let syncState: SessionSyncState | undefined;
 	try {
-		const session = await bootPromise;
-		if (!session) process.exit(cancelled ? 130 : 1);
-		closeSession = session.close;
-
-		console.log('World state:', session.scene.statePath);
-		await runAgent(session.vm, runConfig, session.scene.files, runId);
+		session = await bootPromise;
+		if (!session) {
+			runError = cancelled ? 'Cancelled' : 'VM boot failed';
+			process.exitCode = cancelled ? 130 : 1;
+		} else {
+			closeSession = session.close;
+			const activeSession = session;
+			console.log('World state:', activeSession.scene.statePath);
+			const initialTurnIndex = resume
+				? Math.max(
+						activeSession.scene.lastTurnIndex,
+						countPersistedAssistantTurns(paths.sessionPath),
+					)
+				: 0;
+			const result = await runAgent(
+				activeSession.vm,
+				runConfig,
+				activeSession.scene.files,
+				runId,
+				{
+					sessionPath: paths.sessionPath,
+					resume,
+					piSessionFile,
+					piSyncedBytes,
+					onReady: () => {
+						activeSession.scene.commitState();
+						ready = true;
+					},
+					turnHooks: {
+						monitor: activeSession.monitor,
+						setActiveTurnIndex: activeSession.scene.setActiveTurnIndex,
+						recordTurnTiming: activeSession.scene.recordTurnTiming,
+						initialTurnIndex,
+					},
+				},
+			);
+			syncState = result.syncState;
+			if (cancelled || process.exitCode === 130) {
+				runError = 'Interrupted';
+			}
+		}
+	} catch (error) {
+		runError = error instanceof Error ? error.message : String(error);
+		throw error;
 	} finally {
 		process.off('SIGINT', onSigint);
-		await closeOnce();
+		let lastWorldClockMs: number | undefined;
+		try {
+			lastWorldClockMs = session?.scene.now().getTime();
+		} catch {
+			// Clock may not have started.
+		}
+		const shouldSync = ready && !runError;
+		try {
+			await closeOnce({ sync: shouldSync });
+		} catch (err) {
+			if (!runError) {
+				runError = err instanceof Error ? err.message : String(err);
+				process.exitCode = 1;
+			}
+		}
+		session?.scene.close();
+		if (!ready && resume && previousMeta) {
+			writeRunMeta(runId, previousMeta);
+		} else if (!ready || runError) {
+			updateRunMeta(runId, {
+				status: 'error',
+				endedAt: new Date().toISOString(),
+				...(lastWorldClockMs !== undefined ? { lastWorldClockMs } : {}),
+				error: runError ?? 'Run did not complete initialization',
+			});
+		} else {
+			updateRunMeta(runId, {
+				status: 'ended',
+				endedAt: new Date().toISOString(),
+				...(lastWorldClockMs !== undefined ? { lastWorldClockMs } : {}),
+				...(syncState?.sessionFile
+					? { piSessionFile: syncState.sessionFile }
+					: {}),
+				...(syncState ? { piSyncedBytes: syncState.syncedBytes } : {}),
+				error: undefined,
+			});
+		}
+		releaseLock();
 	}
 }

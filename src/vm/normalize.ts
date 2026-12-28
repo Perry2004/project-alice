@@ -7,6 +7,11 @@ const normalizeScript = readFileSync(
 	'utf8',
 );
 
+const normalizeResumeScript = readFileSync(
+	new URL('./scripts/normalize-resume.sh', import.meta.url),
+	'utf8',
+);
+
 const BASHRC_CONTENT =
 	'export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"\nexport PS1="\\u@\\h:\\w\\$ "\n';
 
@@ -103,4 +108,40 @@ export async function normalizeGuest(
 		},
 	});
 	if (!res.ok) throw Error('Could not normalize guest filesystem metadata');
+}
+
+export async function normalizeGuestOnResume(
+	vm: VM,
+	{
+		hostname,
+		username,
+		clockSeconds,
+		nameservers,
+		caCertPem,
+	}: {
+		hostname: string;
+		username: string;
+		clockSeconds: number;
+		nameservers: readonly string[];
+		caCertPem?: string;
+	},
+): Promise<void> {
+	const date = await vm.exec(['/bin/date', '-u', '-s', `@${clockSeconds}`]);
+	if (!date.ok) throw Error('Could not restore guest wall time');
+
+	const res = await vm.exec(['/bin/sh', '-c', normalizeResumeScript], {
+		stdin: `${nameservers.map((ns) => `nameserver ${ns}`).join('\n')}\n`,
+		env: {
+			GUEST_HOSTNAME: hostname,
+			GUEST_USERNAME: username,
+			HOSTS_CONTENT: [
+				'127.0.0.1\tlocalhost localhost.localdomain',
+				`127.0.1.1\t${hostname}`,
+				'::1\t\tlocalhost localhost.localdomain',
+				'',
+			].join('\n'),
+			WORLD_CA_CERT: caCertPem ?? '',
+		},
+	});
+	if (!res.ok) throw Error('Could not re-initialize guest runtime on resume');
 }

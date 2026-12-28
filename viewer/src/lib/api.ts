@@ -7,6 +7,7 @@ import type {
 	CheckpointSummary,
 	ParsedBundle,
 	PublicAppConfig,
+	RunMeta,
 	RunSummary,
 	RunTrace,
 	ThinkingLevel,
@@ -102,6 +103,11 @@ export async function fetchRunDetail(id: string): Promise<{
 		entries: unknown[];
 		worldJson: unknown | null;
 		activeRun?: ActiveRunState | null;
+		meta?: RunMeta | null;
+		hasDisk?: boolean;
+		diskSizeBytes?: number;
+		resumable?: boolean;
+		hasBundleSnapshot?: boolean;
 	}>(`/api/runs/${encodeURIComponent(id)}`, `Failed to load run "${id}"`);
 	return {
 		trace: parseRunTrace(data),
@@ -123,6 +129,33 @@ export async function startRun(body: {
 		{ method: 'POST', body },
 	);
 	return data.run;
+}
+
+export async function resumeRun(
+	runId: string,
+	body?: {
+		prompt?: string;
+		model?: string;
+		worldModel?: string;
+		decisionModel?: string;
+		thinking?: ThinkingLevel;
+		worldSource?: 'snapshot' | 'latest';
+	},
+): Promise<ActiveRunState> {
+	const data = await requestJson<{ run: ActiveRunState }>(
+		`/api/runs/${encodeURIComponent(runId)}/resume`,
+		'Failed to resume run',
+		{ method: 'POST', body: body ?? {} },
+	);
+	return data.run;
+}
+
+export async function freeRunDisk(runId: string): Promise<void> {
+	await request(
+		`/api/runs/${encodeURIComponent(runId)}/disk`,
+		'Failed to free VM disk',
+		{ method: 'DELETE' },
+	);
 }
 
 export async function sendRunMessage(

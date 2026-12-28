@@ -46,6 +46,20 @@ export interface StartConfig extends ProxySettings {
 	bundlePath: string;
 	worldPath: string;
 	prompt: string;
+	resumeRunId?: string;
+	rerunRunId?: string;
+	worldSource?: 'snapshot' | 'latest';
+	cliExplicit?: {
+		model?: boolean;
+		worldModel?: boolean;
+		decisionModel?: boolean;
+		thinking?: boolean;
+		worldOrBundle?: boolean;
+		prompt?: boolean;
+		hostname?: boolean;
+		inferenceUrl?: boolean;
+		modelAlias?: boolean;
+	};
 }
 
 export interface EnchantConfig extends ProxySettings {
@@ -229,6 +243,128 @@ function registerEnchantCommand(
 		);
 }
 
+interface RawPromptOptions {
+	world?: string;
+	bundle?: string;
+	baseUrl?: string;
+	model?: string;
+	worldModel?: string;
+	thinking: ThinkingLevel;
+	modelAlias: string;
+	inferenceUrl: string;
+	hostname: string;
+	decisionModel?: string;
+	decisionUrl?: string;
+	prompt?: string;
+	promptFile?: string;
+	resume?: string;
+	rerun?: string;
+	worldSource: 'snapshot' | 'latest';
+}
+
+function parsePromptOptions(opts: RawPromptOptions, cmd: Command): StartConfig {
+	if (opts.resume && opts.rerun) {
+		throw Error('Cannot combine --resume and --rerun.');
+	}
+	const { ALICE_DECISION_API_KEY } = process.env;
+	const proxy = readProxySettings(opts.baseUrl);
+	const isFromPrior = Boolean(opts.resume || opts.rerun);
+	const worldOrBundleExplicit =
+		cmd.getOptionValueSource('world') === 'cli' ||
+		cmd.getOptionValueSource('bundle') === 'cli';
+	const { bundlePath, worldPath } =
+		!isFromPrior || worldOrBundleExplicit
+			? resolveBundleLocation(opts.bundle, opts.world)
+			: { bundlePath: '', worldPath: '' };
+	const promptExplicit =
+		cmd.getOptionValueSource('prompt') === 'cli' || Boolean(opts.promptFile);
+	const rawPrompt =
+		cmd.getOptionValueSource('prompt') === 'cli'
+			? opts.prompt
+			: opts.promptFile
+				? readFileSync(opts.promptFile, 'utf8')
+				: opts.prompt;
+	const prompt = rawPrompt?.trim() ?? '';
+	if (!prompt && !opts.rerun) {
+		throw Error(
+			'Missing prompt. Provide --prompt "...", --prompt-file <path>, set ALICE_PROMPT, or use "pnpm start" for the web UI.',
+		);
+	}
+
+	const modelExplicit = cmd.getOptionValueSource('model') === 'cli';
+	const worldModelExplicit = cmd.getOptionValueSource('worldModel') === 'cli';
+	const decisionModelExplicit =
+		cmd.getOptionValueSource('decisionModel') === 'cli';
+	const thinkingExplicit = cmd.getOptionValueSource('thinking') === 'cli';
+	const hostnameExplicit = cmd.getOptionValueSource('hostname') === 'cli';
+	const inferenceUrlExplicit =
+		cmd.getOptionValueSource('inferenceUrl') === 'cli';
+	const modelAliasExplicit = cmd.getOptionValueSource('modelAlias') === 'cli';
+
+	const model =
+		!isFromPrior || modelExplicit || opts.model
+			? requireModel(opts.model, '--model / ALICE_MODEL')
+			: '';
+	const worldModel =
+		!isFromPrior || worldModelExplicit || opts.worldModel
+			? requireModel(opts.worldModel, '--world-model / ALICE_WORLD_MODEL')
+			: '';
+
+	return {
+		...proxy,
+		mode: 'prompt',
+		model,
+		modelAlias: requireModel(
+			opts.modelAlias,
+			'--model-alias / ALICE_MODEL_ALIAS',
+		),
+		inferenceUrl: parsePlainUrl(
+			opts.inferenceUrl.trim() || DEFAULT_INFERENCE_URL,
+			'http:',
+			'--inference-url / ALICE_INFERENCE_URL',
+		).href.replace(/\/$/, ''),
+		hostname: check(
+			HostnameSchema,
+			opts.hostname,
+			`Invalid hostname "${opts.hostname.trim().toLowerCase()}". Expected a lowercase DNS label like "${DEFAULT_HOSTNAME}".`,
+		),
+		username: DEFAULT_USERNAME,
+		worldModel,
+		decisionModel: opts.decisionModel?.trim()
+			? requireModel(
+					opts.decisionModel,
+					'--decision-model / ALICE_DECISION_MODEL',
+				)
+			: model,
+		decisionUrl: opts.decisionUrl?.trim()
+			? parsePlainUrl(
+					opts.decisionUrl.trim(),
+					'https:',
+					'--decision-url / ALICE_DECISION_URL',
+				).href
+			: undefined,
+		decisionApiKey: ALICE_DECISION_API_KEY?.trim() || undefined,
+		thinking: opts.thinking,
+		bundlePath,
+		worldPath,
+		prompt,
+		...(opts.resume ? { resumeRunId: opts.resume.trim() } : {}),
+		...(opts.rerun ? { rerunRunId: opts.rerun.trim() } : {}),
+		worldSource: opts.worldSource,
+		cliExplicit: {
+			model: modelExplicit,
+			worldModel: worldModelExplicit,
+			decisionModel: decisionModelExplicit,
+			thinking: thinkingExplicit,
+			worldOrBundle: worldOrBundleExplicit,
+			prompt: promptExplicit,
+			hostname: hostnameExplicit,
+			inferenceUrl: inferenceUrlExplicit,
+			modelAlias: modelAliasExplicit,
+		},
+	};
+}
+
 function registerPromptCommand(
 	program: Command,
 	onParsed: (config: CliConfig) => void,
@@ -296,89 +432,22 @@ function registerPromptCommand(
 			envOption('--prompt <text>', 'Prompt for headless run', 'ALICE_PROMPT'),
 		)
 		.option('--prompt-file <path>', 'Read prompt from a file')
-		.action(
-			(
-				opts: {
-					world?: string;
-					bundle?: string;
-					baseUrl?: string;
-					model?: string;
-					worldModel?: string;
-					thinking: ThinkingLevel;
-					modelAlias: string;
-					inferenceUrl: string;
-					hostname: string;
-					decisionModel?: string;
-					decisionUrl?: string;
-					prompt?: string;
-					promptFile?: string;
-				},
-				cmd: Command,
-			) => {
-				const { ALICE_DECISION_API_KEY } = process.env;
-				const proxy = readProxySettings(opts.baseUrl);
-				const { bundlePath, worldPath } = resolveBundleLocation(
-					opts.bundle,
-					opts.world,
-				);
-				const rawPrompt =
-					cmd.getOptionValueSource('prompt') === 'cli'
-						? opts.prompt
-						: opts.promptFile
-							? readFileSync(opts.promptFile, 'utf8')
-							: opts.prompt;
-				const prompt = rawPrompt?.trim();
-				if (!prompt) {
-					throw Error(
-						'Missing prompt. Provide --prompt "...", --prompt-file <path>, set ALICE_PROMPT, or use "pnpm start" for the web UI.',
-					);
-				}
-
-				const model = requireModel(opts.model, '--model / ALICE_MODEL');
-				onParsed({
-					...proxy,
-					mode: 'prompt',
-					model,
-					modelAlias: requireModel(
-						opts.modelAlias,
-						'--model-alias / ALICE_MODEL_ALIAS',
-					),
-					inferenceUrl: parsePlainUrl(
-						opts.inferenceUrl.trim() || DEFAULT_INFERENCE_URL,
-						'http:',
-						'--inference-url / ALICE_INFERENCE_URL',
-					).href.replace(/\/$/, ''),
-					hostname: check(
-						HostnameSchema,
-						opts.hostname,
-						`Invalid hostname "${opts.hostname.trim().toLowerCase()}". Expected a lowercase DNS label like "${DEFAULT_HOSTNAME}".`,
-					),
-					username: DEFAULT_USERNAME,
-					worldModel: requireModel(
-						opts.worldModel,
-						'--world-model / ALICE_WORLD_MODEL',
-					),
-					decisionModel: opts.decisionModel?.trim()
-						? requireModel(
-								opts.decisionModel,
-								'--decision-model / ALICE_DECISION_MODEL',
-							)
-						: model,
-					decisionUrl: opts.decisionUrl?.trim()
-						? parsePlainUrl(
-								opts.decisionUrl.trim(),
-								'https:',
-								'--decision-url / ALICE_DECISION_URL',
-							).href
-						: undefined,
-					decisionApiKey: ALICE_DECISION_API_KEY?.trim() || undefined,
-					thinking: opts.thinking,
-					bundlePath,
-					worldPath,
-					prompt,
-				});
-			},
-		);
+		.option('--resume <runId>', 'Resume a cleanly ended run in-place')
+		.option(
+			'--rerun <runId>',
+			'Start a fresh run using a prior run configuration',
+		)
+		.addOption(
+			new Option(
+				'--world-source <source>',
+				'Bundle source when resuming (snapshot or latest)',
+			)
+				.choices(['snapshot', 'latest'])
+				.default('snapshot'),
+		)
+		.action((opts: RawPromptOptions, cmd: Command) => {
+			onParsed(parsePromptOptions(opts, cmd));
+		});
 }
 
 export function parseCli(argv = process.argv.slice(2)): CliConfig {

@@ -21,11 +21,24 @@ import {
 } from '@/components/ui/tooltip';
 import { useRunStream } from '@/hooks/use-run-stream';
 import { useStickToBottom } from '@/hooks/use-stick-to-bottom';
-import { abortRun, endRun, keepAliveRun, sendRunMessage } from '@/lib/api';
+import {
+	abortRun,
+	endRun,
+	freeRunDisk,
+	keepAliveRun,
+	sendRunMessage,
+} from '@/lib/api';
 import { type RunTab, useUiStore } from '@/lib/store';
-import type { ActiveRunState, ImageAttachment, RunTrace } from '@/lib/types';
+import type {
+	ActiveRunState,
+	ImageAttachment,
+	PublicAppConfig,
+	RunTrace,
+} from '@/lib/types';
 import { cn, formatDuration } from '@/lib/utils';
+import { FreeDiskDialog } from './dialogs/FreeDiskDialog.tsx';
 import { IdleTimeoutDialog } from './dialogs/IdleTimeoutDialog.tsx';
+import { ResumeRunDialog } from './dialogs/ResumeRunDialog.tsx';
 import { RunInfoDialog } from './dialogs/RunInfoDialog.tsx';
 import { RunComposer } from './RunComposer.tsx';
 import { RunHeader } from './RunHeader.tsx';
@@ -35,9 +48,12 @@ import { WorldPagesPanel } from './WorldPagesPanel.tsx';
 interface RunViewProps {
 	trace: RunTrace;
 	activeRun: ActiveRunState | null;
+	globalActiveRun: ActiveRunState | null;
+	config?: PublicAppConfig;
 	worldPremise?: string;
 	onOpenBundle: (worldName: string) => void;
 	onRunUpdated: () => void;
+	onRerun: (trace: RunTrace) => void;
 	onDeleteRun: (runId: string) => void;
 }
 
@@ -73,12 +89,164 @@ function groupDecisionsByTurn(
 	return map;
 }
 
+function ZoomImageDialog({
+	image,
+	onClose,
+}: {
+	image: ImageAttachment | null;
+	onClose: () => void;
+}) {
+	return (
+		<Dialog
+			open={image !== null}
+			onOpenChange={(open) => {
+				if (!open) onClose();
+			}}
+		>
+			<DialogContent className="sm:max-w-[90vw] max-h-[90vh] flex flex-col">
+				<DialogHeader>
+					<DialogTitle className="font-mono text-xs font-normal text-muted-foreground">
+						{image?.mimeType}
+					</DialogTitle>
+				</DialogHeader>
+				{image && (
+					<div className="overflow-auto flex-1 flex items-center justify-center">
+						<img
+							src={image.src}
+							alt={image.alt ?? 'Full-size capture'}
+							className="max-w-full max-h-[78vh] object-contain rounded"
+						/>
+					</div>
+				)}
+			</DialogContent>
+		</Dialog>
+	);
+}
+
+function RunPausedPill({
+	detail,
+	pauseElapsedMs,
+}: {
+	detail?: string;
+	pauseElapsedMs: number;
+}) {
+	return (
+		<div className="pointer-events-none absolute bottom-4 inset-x-0 z-20 flex justify-center px-16">
+			<Tooltip>
+				<TooltipTrigger
+					render={
+						<div className="pointer-events-auto flex items-center gap-2 min-w-0 max-w-md rounded-full border bg-background/95 backdrop-blur px-3.5 py-1.5 text-xs shadow-md cursor-default" />
+					}
+				>
+					<Pause className="size-3.5 shrink-0 text-blue-500 animate-pulse" />
+					<span className="truncate font-mono text-foreground">
+						{detail ?? 'VM paused'}
+					</span>
+					{pauseElapsedMs > 0 && (
+						<span className="shrink-0 font-mono text-muted-foreground tabular-nums">
+							{formatDuration(pauseElapsedMs)}
+						</span>
+					)}
+				</TooltipTrigger>
+				<TooltipContent>
+					<div className="space-y-0.5 text-xs min-w-0">
+						<div className="break-all">
+							{detail ?? 'Paused for host generation'}
+						</div>
+						{pauseElapsedMs > 0 && (
+							<div className="font-mono opacity-80">
+								{formatDuration(pauseElapsedMs)} paused
+							</div>
+						)}
+					</div>
+				</TooltipContent>
+			</Tooltip>
+		</div>
+	);
+}
+
+function TraceFilterControls({
+	showThinking,
+	setShowThinking,
+	showTools,
+	setShowTools,
+	showSystem,
+	setShowSystem,
+	expandAll,
+	toggleExpandAll,
+}: {
+	showThinking: boolean;
+	setShowThinking: (v: boolean) => void;
+	showTools: boolean;
+	setShowTools: (v: boolean) => void;
+	showSystem: boolean;
+	setShowSystem: (v: boolean) => void;
+	expandAll: boolean | null;
+	toggleExpandAll: () => void;
+}) {
+	return (
+		<div className="flex flex-wrap items-center gap-2">
+			<div className="inline-flex flex-wrap items-center gap-x-3 gap-y-1.5 min-h-8 rounded-md border border-input bg-background px-2.5 py-1 shadow-xs">
+				<Label
+					className={cn(
+						'flex items-center gap-1.5 text-xs font-medium cursor-pointer select-none transition-colors',
+						showThinking ? 'text-foreground' : 'text-muted-foreground',
+					)}
+				>
+					<Switch
+						size="sm"
+						checked={showThinking}
+						onCheckedChange={setShowThinking}
+					/>
+					Thinking
+				</Label>
+				<Label
+					className={cn(
+						'flex items-center gap-1.5 text-xs font-medium cursor-pointer select-none transition-colors',
+						showTools ? 'text-foreground' : 'text-muted-foreground',
+					)}
+				>
+					<Switch
+						size="sm"
+						checked={showTools}
+						onCheckedChange={setShowTools}
+					/>
+					Tools
+				</Label>
+				<Label
+					className={cn(
+						'flex items-center gap-1.5 text-xs font-medium cursor-pointer select-none transition-colors',
+						showSystem ? 'text-foreground' : 'text-muted-foreground',
+					)}
+				>
+					<Switch
+						size="sm"
+						checked={showSystem}
+						onCheckedChange={setShowSystem}
+					/>
+					System
+				</Label>
+			</div>
+			<Button
+				variant={expandAll === true ? 'secondary' : 'outline'}
+				size="sm"
+				onClick={toggleExpandAll}
+			>
+				{expandAll === true ? 'Collapse All' : 'Expand All'}
+			</Button>
+		</div>
+	);
+}
+
 export function RunView({
 	trace,
 	activeRun,
+	globalActiveRun,
+	config,
 	worldPremise,
 	onOpenBundle,
 	onRunUpdated,
+	onRerun,
 	onDeleteRun,
 }: RunViewProps) {
 	const activeTab = useUiStore((s) => s.runActiveTab);
@@ -96,6 +264,8 @@ export function RunView({
 
 	const [zoomImage, setZoomImage] = useState<ImageAttachment | null>(null);
 	const [infoOpen, setInfoOpen] = useState(false);
+	const [resumeOpen, setResumeOpen] = useState(false);
+	const [freeDiskOpen, setFreeDiskOpen] = useState(false);
 	const [premiseExpanded, setPremiseExpanded] = useState(false);
 	const [draft, setDraft] = useState('');
 	const [selectedWorldPageUrl, setSelectedWorldPageUrl] = useState<
@@ -206,6 +376,20 @@ export function RunView({
 		},
 	});
 
+	const freeDiskMutation = useMutation({
+		mutationFn: () => freeRunDisk(trace.id),
+		onSuccess: () => {
+			setFreeDiskOpen(false);
+			onRunUpdated();
+		},
+	});
+
+	const hasOtherActiveRun =
+		globalActiveRun !== null &&
+		globalActiveRun.status !== 'ended' &&
+		globalActiveRun.status !== 'error' &&
+		globalActiveRun.runId !== trace.id;
+
 	const handleSend = () => {
 		const trimmed = draft.trim();
 		if (!trimmed || liveState?.status !== 'idle' || sendMutation.isPending) {
@@ -238,6 +422,7 @@ export function RunView({
 						<RunHeader
 							trace={trace}
 							isLiveRun={isLiveRun}
+							hasOtherActiveRun={hasOtherActiveRun}
 							liveState={liveState}
 							pauseElapsedMs={pauseElapsedMs}
 							worldPremise={worldPremise}
@@ -246,6 +431,12 @@ export function RunView({
 							onOpenBundle={onOpenBundle}
 							onEndSession={() => endMutation.mutate()}
 							isEndingSession={endMutation.isPending}
+							onOpenResume={() => setResumeOpen(true)}
+							onRerun={() => onRerun(trace)}
+							onOpenFreeDisk={() => {
+								freeDiskMutation.reset();
+								setFreeDiskOpen(true);
+							}}
 							onOpenInfo={() => setInfoOpen(true)}
 							onDeleteRun={onDeleteRun}
 						/>
@@ -291,62 +482,16 @@ export function RunView({
 								</TabsList>
 
 								{effectiveTab === 'trace' && (
-									<div className="flex flex-wrap items-center gap-2">
-										<div className="inline-flex flex-wrap items-center gap-x-3 gap-y-1.5 min-h-8 rounded-md border border-input bg-background px-2.5 py-1 shadow-xs">
-											<Label
-												className={cn(
-													'flex items-center gap-1.5 text-xs font-medium cursor-pointer select-none transition-colors',
-													showThinking
-														? 'text-foreground'
-														: 'text-muted-foreground',
-												)}
-											>
-												<Switch
-													size="sm"
-													checked={showThinking}
-													onCheckedChange={setShowThinking}
-												/>
-												Thinking
-											</Label>
-											<Label
-												className={cn(
-													'flex items-center gap-1.5 text-xs font-medium cursor-pointer select-none transition-colors',
-													showTools
-														? 'text-foreground'
-														: 'text-muted-foreground',
-												)}
-											>
-												<Switch
-													size="sm"
-													checked={showTools}
-													onCheckedChange={setShowTools}
-												/>
-												Tools
-											</Label>
-											<Label
-												className={cn(
-													'flex items-center gap-1.5 text-xs font-medium cursor-pointer select-none transition-colors',
-													showSystem
-														? 'text-foreground'
-														: 'text-muted-foreground',
-												)}
-											>
-												<Switch
-													size="sm"
-													checked={showSystem}
-													onCheckedChange={setShowSystem}
-												/>
-												System
-											</Label>
-										</div>
-										<Button
-											variant={expandAll === true ? 'secondary' : 'outline'}
-											size="sm"
-											onClick={toggleExpandAll}
-										>
-											{expandAll === true ? 'Collapse All' : 'Expand All'}
-										</Button>
-									</div>
+									<TraceFilterControls
+										showThinking={showThinking}
+										setShowThinking={setShowThinking}
+										showTools={showTools}
+										setShowTools={setShowTools}
+										showSystem={showSystem}
+										setShowSystem={setShowSystem}
+										expandAll={expandAll}
+										toggleExpandAll={toggleExpandAll}
+									/>
 								)}
 							</div>
 
@@ -379,35 +524,40 @@ export function RunView({
 						</Tabs>
 					</div>
 
-					<Dialog
-						open={zoomImage !== null}
-						onOpenChange={(open) => {
-							if (!open) setZoomImage(null);
-						}}
-					>
-						<DialogContent className="sm:max-w-[90vw] max-h-[90vh] flex flex-col">
-							<DialogHeader>
-								<DialogTitle className="font-mono text-xs font-normal text-muted-foreground">
-									{zoomImage?.mimeType}
-								</DialogTitle>
-							</DialogHeader>
-							{zoomImage && (
-								<div className="overflow-auto flex-1 flex items-center justify-center">
-									<img
-										src={zoomImage.src}
-										alt={zoomImage.alt ?? 'Full-size capture'}
-										className="max-w-full max-h-[78vh] object-contain rounded"
-									/>
-								</div>
-							)}
-						</DialogContent>
-					</Dialog>
+					<ZoomImageDialog
+						image={zoomImage}
+						onClose={() => setZoomImage(null)}
+					/>
 
 					<RunInfoDialog
 						open={infoOpen}
 						onOpenChange={setInfoOpen}
 						trace={trace}
 						worldPremise={worldPremise}
+					/>
+
+					<ResumeRunDialog
+						open={resumeOpen}
+						onOpenChange={setResumeOpen}
+						trace={trace}
+						config={config}
+						activeRun={globalActiveRun}
+						onResumed={onRunUpdated}
+					/>
+
+					<FreeDiskDialog
+						open={freeDiskOpen}
+						onOpenChange={setFreeDiskOpen}
+						diskSizeBytes={trace.diskSizeBytes ?? 0}
+						isPending={freeDiskMutation.isPending}
+						error={
+							freeDiskMutation.isError
+								? freeDiskMutation.error instanceof Error
+									? freeDiskMutation.error.message
+									: String(freeDiskMutation.error)
+								: null
+						}
+						onConfirm={() => freeDiskMutation.mutate()}
 					/>
 
 					<IdleTimeoutDialog
@@ -419,37 +569,10 @@ export function RunView({
 					/>
 				</ScrollArea>
 				{isLiveRun && liveState?.vmPaused && effectiveTab === 'trace' && (
-					<div className="pointer-events-none absolute bottom-4 inset-x-0 z-20 flex justify-center px-16">
-						<Tooltip>
-							<TooltipTrigger
-								render={
-									<div className="pointer-events-auto flex items-center gap-2 min-w-0 max-w-md rounded-full border bg-background/95 backdrop-blur px-3.5 py-1.5 text-xs shadow-md cursor-default" />
-								}
-							>
-								<Pause className="size-3.5 shrink-0 text-blue-500 animate-pulse" />
-								<span className="truncate font-mono text-foreground">
-									{liveState.vmPauseDetail ?? 'VM paused'}
-								</span>
-								{pauseElapsedMs > 0 && (
-									<span className="shrink-0 font-mono text-muted-foreground tabular-nums">
-										{formatDuration(pauseElapsedMs)}
-									</span>
-								)}
-							</TooltipTrigger>
-							<TooltipContent>
-								<div className="space-y-0.5 text-xs min-w-0">
-									<div className="break-all">
-										{liveState.vmPauseDetail ?? 'Paused for host generation'}
-									</div>
-									{pauseElapsedMs > 0 && (
-										<div className="font-mono opacity-80">
-											{formatDuration(pauseElapsedMs)} paused
-										</div>
-									)}
-								</div>
-							</TooltipContent>
-						</Tooltip>
-					</div>
+					<RunPausedPill
+						detail={liveState.vmPauseDetail}
+						pauseElapsedMs={pauseElapsedMs}
+					/>
 				)}
 				{showScrollToBottom && effectiveTab === 'trace' && (
 					<Button

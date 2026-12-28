@@ -1,6 +1,12 @@
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	rmSync,
+	writeFileSync,
+} from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { VM as Guest, VMOptions } from '@earendil-works/gondolin';
 import { resolveQemuBinary } from 'qemu-portable';
@@ -50,6 +56,7 @@ export async function boot(
 	options: VMOptions,
 	rtcEpochSeconds?: number,
 	root = resolve('.alice/hvf'),
+	diskOptions?: { diskPath: string; resume: boolean },
 ) {
 	if (process.platform !== 'darwin' || process.arch !== 'arm64')
 		throw Error(
@@ -78,7 +85,12 @@ export async function boot(
 	const { assetDir, buildId } = await ensureImageSelector('alpine-base:latest');
 	if (!buildId) throw Error('Missing Alpine image build ID');
 	const dir = mkdtempSync(resolve(root, 'vm-'));
-	const disk = resolve(dir, 'disk.ext4');
+	const disk = diskOptions?.diskPath
+		? resolve(diskOptions.diskPath)
+		: resolve(dir, 'disk.ext4');
+	if (diskOptions?.diskPath) {
+		mkdirSync(dirname(disk), { recursive: true, mode: 0o700 });
+	}
 	const sandbox = {
 		vmm: 'qemu' as const,
 		accel: 'hvf',
@@ -96,9 +108,30 @@ export async function boot(
 	};
 	let vm: Guest | undefined;
 	let monitor: Monitor | undefined;
-	async function close() {
+	let closed = false;
+	async function close(closeOptions?: { sync?: boolean }) {
+		if (closed) return;
+		closed = true;
+		let syncError: Error | undefined;
 		try {
 			await monitor?.close();
+			if (closeOptions?.sync && vm) {
+				try {
+					const syncRes = await vm.exec(['/bin/sync'], {
+						signal: AbortSignal.timeout(15_000),
+					});
+					if (!syncRes.ok) {
+						syncError = Error(
+							`Guest disk sync failed (exit ${syncRes.exitCode})`,
+						);
+					}
+				} catch (err) {
+					syncError =
+						err instanceof Error
+							? Error(`Guest disk sync failed: ${err.message}`)
+							: Error(`Guest disk sync failed: ${String(err)}`);
+				}
+			}
 		} finally {
 			try {
 				await vm?.close();
@@ -106,9 +139,16 @@ export async function boot(
 				rmSync(dir, { recursive: true, force: true });
 			}
 		}
+		if (syncError) throw syncError;
 	}
 	try {
-		await provision(sandbox, root, buildId, imageTool.path);
+		if (diskOptions?.resume) {
+			if (!existsSync(disk)) {
+				throw Error(`Saved VM disk not found at ${disk}`);
+			}
+		} else {
+			await provision(sandbox, root, buildId, imageTool.path);
+		}
 		const guestQemuPath = createGuestQemuWrapper(
 			dir,
 			qemu.path,

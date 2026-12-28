@@ -1,16 +1,19 @@
 type Pace = { elapsed(): number; wait<T>(work: () => Promise<T>): Promise<T> };
 
-// Advance from the initial whole-second guest time by actual running time.
+// Advance from the initial scenario timestamp by actual running time without
+// losing sub-second precision across pause/resume boundaries.
 export class Clock {
 	private offset = 0;
 	private pace?: Pace;
+	readonly initialMs: number;
 	readonly seconds: number;
 	constructor(epoch: number) {
-		this.seconds = Math.floor(epoch / 1000);
+		this.initialMs = epoch;
+		this.seconds = Math.ceil(epoch / 1000);
 	}
 	start(pace: Pace) {
 		this.pace = pace;
-		this.offset = this.seconds * 1000 - pace.elapsed();
+		this.offset = this.initialMs - pace.elapsed();
 	}
 	now() {
 		if (!this.pace) throw Error('Clock not started');

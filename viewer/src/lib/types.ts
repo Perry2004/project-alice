@@ -160,12 +160,34 @@ export interface CheckpointSummary {
 	checkpointAuditPass: number | null;
 }
 
+export interface RunMeta {
+	version: 1;
+	runId: string;
+	status: 'running' | 'ended' | 'error';
+	world: string;
+	worldPath?: string;
+	bundlePath: string;
+	prompt?: string;
+	model: string;
+	worldModel: string;
+	decisionModel: string;
+	thinking: ThinkingLevel;
+	createdAt: string;
+	endedAt?: string;
+	lastWorldClockMs?: number;
+	resumeCount?: number;
+	worldSource?: 'snapshot' | 'latest';
+	error?: string;
+}
+
 export interface RunSummary {
 	id: string;
 	world: string | null;
 	timestamp: string;
 	guestClock: string | null;
 	model: string;
+	worldModel?: string;
+	decisionModel?: string;
 	thinkingLevel: string;
 	hasThinkingText: boolean;
 	guestDurationMs: number | null;
@@ -177,6 +199,11 @@ export interface RunSummary {
 	hasWorldJson: boolean;
 	promptPreview: string;
 	liveStatus?: ActiveRunState['status'];
+	runStatus?: RunMeta['status'];
+	hasDisk?: boolean;
+	diskSizeBytes?: number;
+	resumable?: boolean;
+	hasBundleSnapshot?: boolean;
 }
 
 export interface TokenUsage {
@@ -306,6 +333,11 @@ export interface RunTrace {
 	toolCallCount: number;
 	coldMisses: number;
 	worldState: RunWorldState | null;
+	meta?: RunMeta | null;
+	hasDisk?: boolean;
+	diskSizeBytes?: number;
+	resumable?: boolean;
+	hasBundleSnapshot?: boolean;
 }
 
 export type WorldSourceStatus = 'fresh' | 'stale' | 'missing' | 'unenchanted';

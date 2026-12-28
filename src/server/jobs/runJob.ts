@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { resolve } from 'node:path';
 import { HTTPException } from 'hono/http-exception';
@@ -7,25 +6,12 @@ import {
 	type RpcAgentSession,
 	startRpcAgent,
 } from '../../agent.ts';
-import {
-	DEFAULT_HOSTNAME,
-	DEFAULT_INFERENCE_URL,
-	DEFAULT_MODEL_ALIAS,
-	DEFAULT_USERNAME,
-	type StartConfig,
-	type ThinkingLevel,
-} from '../../config.ts';
-import { readServerEnv } from '../../envFile.ts';
 import { createLogger } from '../../logger.ts';
+import { type RunMeta, redactSecrets } from '../../runs/meta.ts';
+import { countPersistedAssistantTurns } from '../../runs/sessionSync.ts';
 import { bootWorldSession } from '../../vm/session.ts';
-import {
-	defaultBundlePath,
-	loadBundle,
-	resolveWorldLocation,
-} from '../../world/bundle.ts';
 import type { WorldActivityEvent } from '../../world/index.ts';
 import type { TurnTiming } from '../../world/schema.ts';
-import { assertHttpsUrl } from '../validation.ts';
 import {
 	type ActiveRunState,
 	applyPiEventToLiveTurn,
@@ -37,6 +23,14 @@ import {
 	latestPauseDetail,
 	type RunStreamEvent,
 } from './runLiveState.ts';
+import {
+	closeAndFinalizeRun,
+	type PreparedRunLaunch,
+	prepareFreshRun,
+	prepareResumeRun,
+	type ResumeRunInput,
+	type StartRunInput,
+} from './runPrepare.ts';
 
 export type {
 	ActiveRunState,
@@ -53,10 +47,17 @@ const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
 
 interface InternalRunJob {
 	state: ActiveRunState;
+	runsDir: string;
+	resume: boolean;
+	ready: boolean;
+	previousMeta?: RunMeta;
+	redact: (text: string) => string;
+	releaseLock: () => void;
 	liveTurn: LiveTurnSnapshot;
 	bus: EventEmitter;
 	rpc?: RpcAgentSession;
 	monitor?: { elapsed(): number; pausedMs(): number };
+	getWorldNowMs?: () => number;
 	setActiveTurnIndex?: (index: number | undefined) => void;
 	recordTurnTiming?: (timing: TurnTiming) => void;
 	turnCounter: number;
@@ -66,7 +67,7 @@ interface InternalRunJob {
 		guestMs: number;
 		pausedMs: number;
 	};
-	closeVm?: () => Promise<void>;
+	closeVm?: (opts?: { sync?: boolean }) => Promise<void>;
 	closeScene?: () => void;
 	bootPromise?: Promise<void>;
 	closePromise?: Promise<void>;
@@ -126,11 +127,6 @@ function scheduleIdleShutdown(job: InternalRunJob) {
 	job.idleTimer.unref();
 }
 
-function requireConfigured(value: string, message: string): string {
-	if (!value) throw new HTTPException(400, { message });
-	return value;
-}
-
 export function getActiveRunState(): ActiveRunState | null {
 	return activeRun ? { ...activeRun.state } : null;
 }
@@ -161,14 +157,24 @@ export function subscribeRun(
 
 async function bootAndAttachRunJob(
 	job: InternalRunJob,
-	startConfig: StartConfig,
-	bundle: ReturnType<typeof loadBundle>,
+	launch: PreparedRunLaunch,
 	repoRoot: string,
-	initialPrompt: string | undefined,
 ): Promise<void> {
-	const { runId, bundlePath } = job.state;
+	const {
+		runId,
+		bundlePath,
+		bundle,
+		startConfig,
+		initialPrompt,
+		runsDir,
+		paths,
+		resume,
+		mergeNewSeeds,
+		initialClockMs,
+		piSessionFile,
+		piSyncedBytes,
+	} = launch;
 	try {
-		const runsDir = resolve(repoRoot, '.alice/runs');
 		const session = await bootWorldSession({
 			config: startConfig,
 			bundle,
@@ -176,6 +182,11 @@ async function bootAndAttachRunJob(
 			runId,
 			runsDir,
 			hvfDir: resolve(repoRoot, '.alice/hvf'),
+			diskPath: paths.diskPath,
+			worldStatePath: paths.worldPath,
+			resume,
+			mergeNewSeeds,
+			initialClockMs,
 			isCancelled: () => job.closing,
 			onVmCreated: (close) => {
 				job.closeVm = close;
@@ -195,9 +206,16 @@ async function bootAndAttachRunJob(
 
 		const { scene, vm, monitor, close } = session;
 		job.monitor = monitor;
+		job.getWorldNowMs = () => scene.now().getTime();
 		job.setActiveTurnIndex = scene.setActiveTurnIndex;
 		job.recordTurnTiming = scene.recordTurnTiming;
 		job.closeScene = scene.close;
+		if (resume) {
+			job.turnCounter = Math.max(
+				scene.lastTurnIndex,
+				countPersistedAssistantTurns(paths.sessionPath),
+			);
+		}
 		const rpc = await startRpcAgent(
 			vm,
 			startConfig,
@@ -218,21 +236,29 @@ async function bootAndAttachRunJob(
 				},
 			},
 			runsDir,
+			{
+				sessionPath: paths.sessionPath,
+				resume,
+				piSessionFile,
+				piSyncedBytes,
+			},
 		);
 		job.rpc = rpc;
 
 		if (job.closing) {
-			await rpc.close();
-			await close();
+			await rpc.close().catch(() => {});
+			await close().catch(() => {});
 			return;
 		}
+		scene.commitState();
+		job.ready = true;
 
 		if (initialPrompt) {
 			job.state.status = 'running';
 			emitRun(job, { type: 'state', state: { ...job.state } });
 			emitRun(job, {
 				type: 'user_prompt',
-				text: initialPrompt,
+				text: job.redact(initialPrompt),
 				at: new Date().toISOString(),
 			});
 			rpc.sendPrompt(initialPrompt);
@@ -252,88 +278,38 @@ async function bootAndAttachRunJob(
 	}
 }
 
-export function startRunJob(
-	input: {
-		world: string;
-		prompt?: string;
-		model?: string;
-		worldModel?: string;
-		decisionModel?: string;
-		thinking?: ThinkingLevel;
-	},
+function launchPreparedRun(
+	launch: PreparedRunLaunch,
 	repoRoot: string,
 ): ActiveRunState {
-	if (activeRun && activeRun.state.status !== 'ended') {
-		throw new HTTPException(409, {
-			message: `Another VM session (${activeRun.state.runId}) is already active. End it before starting a new run.`,
-		});
-	}
-
-	const { config, apiKey, decisionApiKey } = readServerEnv(repoRoot);
-	const baseUrl = requireConfigured(
-		config.baseUrl.replace(/\/$/, ''),
-		'ALICE_BASE_URL is not configured in Settings.',
-	);
-	assertHttpsUrl(baseUrl, 'ALICE_BASE_URL');
-	assertHttpsUrl(config.decisionUrl, 'ALICE_DECISION_URL');
-	requireConfigured(apiKey, 'ALICE_API_KEY is not configured in Settings.');
-
-	const model = requireConfigured(
-		input.model?.trim() || config.model,
-		'Agent model is required (set ALICE_MODEL in Settings or Run form).',
-	);
-	const worldModel = requireConfigured(
-		input.worldModel?.trim() || config.worldModel,
-		'World model is required (set ALICE_WORLD_MODEL in Settings or Run form).',
-	);
-	const decisionModel =
-		input.decisionModel?.trim() || config.decisionModel || model;
-	const thinking = input.thinking ?? config.thinking;
-
-	const { worldPath, worldName } = resolveWorldLocation(
-		input.world,
-		resolve(repoRoot, 'worlds'),
-	);
-	const bundlePath = defaultBundlePath(worldName);
-	const bundle = loadBundle(resolve(repoRoot, bundlePath));
-
-	const initialPrompt = input.prompt?.trim() || undefined;
-	const runId = `${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}`;
-	const startConfig: StartConfig = {
-		mode: 'prompt',
-		baseUrl,
-		endpoint: new URL(`${baseUrl}/responses`),
-		key: apiKey,
-		model,
-		modelAlias: bundle.vm?.modelAlias ?? DEFAULT_MODEL_ALIAS,
-		inferenceUrl: bundle.vm?.inferenceUrl ?? DEFAULT_INFERENCE_URL,
-		hostname: bundle.vm?.hostname ?? DEFAULT_HOSTNAME,
-		username: bundle.vm?.username ?? DEFAULT_USERNAME,
-		worldModel,
-		decisionModel,
-		decisionUrl: config.decisionUrl || undefined,
-		decisionApiKey: decisionApiKey || undefined,
-		thinking,
-		bundlePath,
-		worldPath,
-		prompt: initialPrompt ?? '',
-	};
-
+	const redact = (text: string) =>
+		redactSecrets(text, [
+			launch.startConfig.key,
+			launch.startConfig.decisionApiKey,
+		]);
 	const job: InternalRunJob = {
 		state: {
-			runId,
-			world: worldName,
-			bundlePath,
-			model,
-			worldModel,
-			decisionModel,
-			thinking,
+			runId: launch.runId,
+			world: launch.worldName,
+			bundlePath: launch.bundlePath,
+			model: launch.startConfig.model,
+			worldModel: launch.startConfig.worldModel,
+			decisionModel: launch.startConfig.decisionModel,
+			thinking: launch.startConfig.thinking,
 			status: 'booting',
 			startedAt: new Date().toISOString(),
 			lastActivityAt: Date.now(),
 			idleTimeoutMs: IDLE_TIMEOUT_MS,
 		},
-		liveTurn: createLiveTurn(initialPrompt ?? null),
+		runsDir: launch.runsDir,
+		resume: launch.resume,
+		ready: false,
+		previousMeta: launch.previousMeta,
+		redact,
+		releaseLock: launch.releaseLock,
+		liveTurn: createLiveTurn(
+			launch.initialPrompt ? redact(launch.initialPrompt) : null,
+		),
 		bus: new EventEmitter(),
 		turnCounter: 0,
 		closing: false,
@@ -341,14 +317,33 @@ export function startRunJob(
 	job.bus.setMaxListeners(50);
 	activeRun = job;
 
-	job.bootPromise = bootAndAttachRunJob(
-		job,
-		startConfig,
-		bundle,
-		repoRoot,
-		initialPrompt,
-	);
+	job.bootPromise = bootAndAttachRunJob(job, launch, repoRoot);
 	return { ...job.state };
+}
+
+function assertNoActiveRun(): void {
+	if (activeRun && activeRun.state.status !== 'ended') {
+		throw new HTTPException(409, {
+			message: `Another VM session (${activeRun.state.runId}) is already active. End it before starting a new run.`,
+		});
+	}
+}
+
+export function startRunJob(
+	input: StartRunInput,
+	repoRoot: string,
+): ActiveRunState {
+	assertNoActiveRun();
+	return launchPreparedRun(prepareFreshRun(input, repoRoot), repoRoot);
+}
+
+export function resumeRunJob(
+	runId: string,
+	input: ResumeRunInput,
+	repoRoot: string,
+): ActiveRunState {
+	assertNoActiveRun();
+	return launchPreparedRun(prepareResumeRun(runId, input, repoRoot), repoRoot);
 }
 
 function handlePiEvent(
@@ -432,9 +427,10 @@ export function sendRunMessage(runId: string, message: string): ActiveRunState {
 		});
 	}
 	if (activeRun.idleTimer) clearTimeout(activeRun.idleTimer);
+	const safeMessage = activeRun.redact(message);
 	activeRun.state.status = 'running';
 	activeRun.state.lastActivityAt = Date.now();
-	activeRun.liveTurn = createLiveTurn(message);
+	activeRun.liveTurn = createLiveTurn(safeMessage);
 	try {
 		activeRun.rpc.sendPrompt(message);
 	} catch (err) {
@@ -448,7 +444,7 @@ export function sendRunMessage(runId: string, message: string): ActiveRunState {
 	emitRun(activeRun, { type: 'state', state: { ...activeRun.state } });
 	emitRun(activeRun, {
 		type: 'user_prompt',
-		text: message,
+		text: safeMessage,
 		at: new Date().toISOString(),
 	});
 	return { ...activeRun.state };
@@ -495,28 +491,35 @@ export async function endActiveRun(
 	if (job.idleTimer) clearTimeout(job.idleTimer);
 
 	job.closePromise = (async () => {
-		if (!options?.skipBootWait && !job.closeVm && job.bootPromise) {
-			await job.bootPromise.catch(() => {});
-		}
 		try {
-			await job.rpc?.close();
-		} catch {
-			// Ignore close errors
-		}
-		try {
-			await job.closeVm?.();
-		} catch {
-			// Ignore close errors
-		}
-		job.closeScene?.();
+			if (!options?.skipBootWait && !job.closeVm && job.bootPromise) {
+				await job.bootPromise.catch(() => {});
+			}
+			finishTurnTiming(job);
+			const finalized = await closeAndFinalizeRun({
+				runId: job.state.runId,
+				runsDir: job.runsDir,
+				ready: job.ready,
+				resume: job.resume,
+				previousMeta: job.previousMeta,
+				stateStatus: job.state.status,
+				stateError: job.state.error,
+				reason,
+				getWorldNowMs: job.getWorldNowMs,
+				rpc: job.rpc,
+				closeVm: job.closeVm,
+				closeScene: job.closeScene,
+			});
+			job.state.status = finalized.status;
+			if (finalized.error) job.state.error = finalized.error;
 
-		if (job.state.status !== 'error') {
-			job.state.status = 'ended';
+			emitRun(job, { type: 'sync' });
+			emitRun(job, { type: 'ended', reason: finalized.closeError ?? reason });
+			job.bus.removeAllListeners();
+			if (activeRun === job) activeRun = null;
+		} finally {
+			job.releaseLock();
 		}
-		emitRun(job, { type: 'sync' });
-		emitRun(job, { type: 'ended', reason });
-		job.bus.removeAllListeners();
-		if (activeRun === job) activeRun = null;
 	})();
 
 	return job.closePromise;

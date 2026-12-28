@@ -7,6 +7,7 @@ import {
 import type {
 	PersistedRunWorldState,
 	RenderedWorldPage,
+	RunMeta,
 	RunTrace,
 	RunWorldState,
 	TokenUsage,
@@ -286,6 +287,11 @@ export function parseRunTrace(input: {
 	id: string;
 	entries: unknown[];
 	worldJson: unknown | null;
+	meta?: RunMeta | null;
+	hasDisk?: boolean;
+	diskSizeBytes?: number;
+	resumable?: boolean;
+	hasBundleSnapshot?: boolean;
 }): RunTrace {
 	const entries = input.entries.filter(
 		(entry): entry is RawEntry =>
@@ -392,16 +398,19 @@ export function parseRunTrace(input: {
 		id: input.id,
 		sessionId: meta.sessionId,
 		cwd: meta.cwd,
-		world: deriveWorldName(worldJson?.bundlePath),
+		world: input.meta?.world ?? deriveWorldName(worldJson?.bundlePath),
 		hostTimestamp: parseHostTimestamp(input.id),
 		guestClock: meta.guestClock,
 		guestDurationMs:
 			meta.firstTs !== null && meta.lastTs !== null
 				? Math.max(0, meta.lastTs - meta.firstTs)
 				: null,
-		model,
+		model: input.meta?.model ?? model,
 		provider,
-		thinkingLevel: effectiveThinkingLevel,
+		thinkingLevel:
+			effectiveThinkingLevel === 'off' && input.meta?.thinking
+				? input.meta.thinking
+				: effectiveThinkingLevel,
 		turns,
 		timeline,
 		totalTokens,
@@ -412,5 +421,10 @@ export function parseRunTrace(input: {
 		toolCallCount,
 		coldMisses: worldJson?.coldRenders ?? 0,
 		worldState,
+		meta: input.meta ?? null,
+		hasDisk: input.hasDisk,
+		diskSizeBytes: input.diskSizeBytes,
+		resumable: input.resumable,
+		hasBundleSnapshot: input.hasBundleSnapshot,
 	};
 }

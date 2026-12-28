@@ -1,8 +1,20 @@
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import type { ExecOptions, VM } from '@earendil-works/gondolin';
 import type { StartConfig } from './config.ts';
+import {
+	type CliTurnHooks,
+	createCliTurnTracker,
+	handleCliPiEvent,
+} from './runs/cliEvents.ts';
+import { redactSecrets } from './runs/meta.ts';
+import {
+	assertRegularOrAbsent,
+	createSessionSync,
+	type SessionSyncState,
+	verifyGuestResumeSession,
+} from './runs/sessionSync.ts';
 import { createStreamPrinter } from './stream.ts';
 import { formatTouchDate } from './vm/normalize.ts';
 import type { HomeFile } from './world/schema.ts';
@@ -42,12 +54,8 @@ export interface RpcAgentSession {
 	sendPrompt(message: string): void;
 	abortTurn(): void;
 	flushSync(): Promise<void>;
+	getSyncState(): SessionSyncState;
 	close(): Promise<void>;
-}
-
-interface SessionSync {
-	trigger(): void;
-	flush(flushAll?: boolean): Promise<void>;
 }
 
 const execAsUser = (
@@ -95,29 +103,10 @@ async function* readLfLines(
 	if (tail) yield tail;
 }
 
-async function seedHome(
-	vm: VM,
-	settings: Pick<StartConfig, 'inferenceUrl' | 'modelAlias' | 'username'>,
-	files: readonly HomeFile[],
-): Promise<void> {
-	let latestAsOf: number | undefined;
-	for (const { name, text, asOf } of files) {
-		const ts = Date.parse(asOf);
-		if (Number.isFinite(ts) && (latestAsOf === undefined || ts > latestAsOf)) {
-			latestAsOf = ts;
-		}
-		const copy = await execAsUser(
-			vm,
-			settings.username,
-			'cat > "$1" && touch -d "$2" "$1"',
-			'seed',
-			[name, formatTouchDate(asOf)],
-			{ stdin: text },
-		);
-		if (!copy.ok) throw Error(`Home setup failed for ${name}`);
-	}
-
-	const models = {
+function buildModelsJson(
+	settings: Pick<StartConfig, 'inferenceUrl' | 'modelAlias'>,
+) {
+	return {
 		providers: {
 			local: {
 				baseUrl: settings.inferenceUrl,
@@ -135,85 +124,64 @@ async function seedHome(
 			},
 		},
 	};
+}
+
+async function seedHome(
+	vm: VM,
+	settings: Pick<StartConfig, 'inferenceUrl' | 'modelAlias' | 'username'>,
+	files: readonly HomeFile[],
+	resume = false,
+): Promise<void> {
+	let latestAsOf: number | undefined;
+	if (!resume) {
+		for (const { name, text, asOf } of files) {
+			const ts = Date.parse(asOf);
+			if (
+				Number.isFinite(ts) &&
+				(latestAsOf === undefined || ts > latestAsOf)
+			) {
+				latestAsOf = ts;
+			}
+			const copy = await execAsUser(
+				vm,
+				settings.username,
+				'cat > "$1" && touch -d "$2" "$1"',
+				'seed',
+				[name, formatTouchDate(asOf)],
+				{ stdin: text },
+			);
+			if (!copy.ok) throw Error(`Home setup failed for ${name}`);
+		}
+	}
+
+	const models = buildModelsJson(settings);
 
 	// Pre-create ~/.pi/{agent,sessions} and models.json before normalizing
 	// $HOME mtime so launching Pi does not bump $HOME to session start time.
 	const prepScript =
 		'umask 077 && mkdir -p "$HOME/.pi/agent" "$HOME/.pi/sessions" && cat > "$HOME/.pi/agent/models.json"' +
-		(latestAsOf !== undefined ? ' && touch -d "$1" "$HOME"' : '');
+		(!resume && latestAsOf !== undefined ? ' && touch -d "$1" "$HOME"' : '');
 	const homePrep = await execAsUser(
 		vm,
 		settings.username,
 		prepScript,
 		'home-prep',
-		latestAsOf !== undefined ? [formatTouchDate(latestAsOf)] : [],
+		!resume && latestAsOf !== undefined ? [formatTouchDate(latestAsOf)] : [],
 		{ stdin: JSON.stringify(models) },
 	);
 	if (!homePrep.ok) throw Error('Home directory preparation failed');
-}
-
-function createSessionSync(
-	vm: VM,
-	username: string,
-	sessionPath: string,
-	redact: (text: string) => string,
-): SessionSync {
-	let syncedBytes = 0;
-	let chain: Promise<void> = Promise.resolve();
-	let pendingComplete = false;
-
-	async function syncOnce(flushAll: boolean): Promise<void> {
-		const res = await vm.exec(
-			[
-				'/bin/sh',
-				'-c',
-				'for f in /home/"$2"/.pi/sessions/*.jsonl; do [ -f "$f" ] && exec tail -c +"$1" "$f"; done',
-				'sync',
-				String(syncedBytes + 1),
-				username,
-			],
-			{ signal: AbortSignal.timeout(15_000) },
-		);
-		if (!res.ok || res.stdoutBuffer.length === 0) return;
-		const buf = res.stdoutBuffer;
-		const end = flushAll ? buf.length : buf.lastIndexOf(0x0a) + 1;
-		if (end <= 0) return;
-		let safe = redact(buf.subarray(0, end).toString('utf8'));
-		if (flushAll && !safe.endsWith('\n')) safe += '\n';
-		appendFileSync(sessionPath, safe, { mode: 0o600 });
-		syncedBytes += end;
-	}
-
-	function enqueue(flushAll: boolean): Promise<void> {
-		const next = chain.then(async () => {
-			if (!flushAll) pendingComplete = false;
-			try {
-				await syncOnce(flushAll);
-			} catch {
-				// Best-effort during live run; final flush runs on exit/close.
-			}
-		});
-		chain = next;
-		return next;
-	}
-
-	return {
-		trigger() {
-			if (pendingComplete) return;
-			pendingComplete = true;
-			void enqueue(false);
-		},
-		flush(flushAll = false) {
-			return enqueue(flushAll);
-		},
-	};
 }
 
 export async function startRpcAgent(
 	vm: VM,
 	settings: Pick<
 		StartConfig,
-		'inferenceUrl' | 'modelAlias' | 'username' | 'thinking' | 'key'
+		| 'inferenceUrl'
+		| 'modelAlias'
+		| 'username'
+		| 'thinking'
+		| 'key'
+		| 'decisionApiKey'
 	>,
 	files: readonly HomeFile[],
 	runId: string,
@@ -222,13 +190,38 @@ export async function startRpcAgent(
 		onExit?: (error?: Error) => void;
 	},
 	runsDir = '.alice/runs',
+	options?: {
+		sessionPath?: string;
+		resume?: boolean;
+		piSessionFile?: string;
+		piSyncedBytes?: number;
+	},
 ): Promise<RpcAgentSession> {
-	const redact = (text: string) => text.replaceAll(settings.key, '[redacted]');
-	await seedHome(vm, settings, files);
+	const resume = Boolean(options?.resume);
+	const redact = (text: string) =>
+		redactSecrets(text, [settings.key, settings.decisionApiKey]);
+	await seedHome(vm, settings, files, resume);
 
-	mkdirSync(runsDir, { recursive: true, mode: 0o700 });
-	const sessionPath = resolve(runsDir, `${runId}.jsonl`);
-	const sync = createSessionSync(vm, settings.username, sessionPath, redact);
+	const sessionPath = options?.sessionPath
+		? resolve(options.sessionPath)
+		: resolve(runsDir, runId, 'session.jsonl');
+	assertRegularOrAbsent(sessionPath);
+	mkdirSync(dirname(sessionPath), { recursive: true, mode: 0o700 });
+	const initialSync: SessionSyncState | undefined = resume
+		? await verifyGuestResumeSession(
+				vm,
+				settings.username,
+				options?.piSessionFile,
+				options?.piSyncedBytes,
+			)
+		: undefined;
+	const sync = createSessionSync(
+		vm,
+		settings.username,
+		sessionPath,
+		redact,
+		initialSync,
+	);
 
 	const controller = new AbortController();
 	const proc = execAsUser(
@@ -236,7 +229,12 @@ export async function startRpcAgent(
 		settings.username,
 		runScript,
 		'pi',
-		['rpc', settings.modelAlias, settings.thinking],
+		[
+			'rpc',
+			settings.modelAlias,
+			settings.thinking,
+			initialSync?.sessionFile ?? '',
+		],
 		{
 			stdin: true,
 			stdout: 'pipe',
@@ -294,6 +292,7 @@ export async function startRpcAgent(
 		sessionPath,
 		sendPrompt(message: string) {
 			if (closed) throw Error('Session is closed');
+			sync.markActivity();
 			proc.write(`${JSON.stringify({ type: 'prompt', message })}\n`);
 		},
 		abortTurn() {
@@ -302,6 +301,9 @@ export async function startRpcAgent(
 		},
 		async flushSync() {
 			await sync.flush(false);
+		},
+		getSyncState() {
+			return sync.getState();
 		},
 		async close() {
 			if (closed) return;
@@ -313,7 +315,7 @@ export async function startRpcAgent(
 			}
 			controller.abort(new Error('Session closed'));
 			await pump.catch(() => {});
-			await sync.flush(true);
+			await sync.flush(true, true);
 		},
 	};
 }
@@ -323,16 +325,46 @@ export async function runAgent(
 	settings: StartConfig,
 	files: readonly HomeFile[],
 	runId: string,
+	options?: {
+		sessionPath?: string;
+		resume?: boolean;
+		piSessionFile?: string;
+		piSyncedBytes?: number;
+		onReady?: () => void;
+		turnHooks?: CliTurnHooks;
+	},
 ) {
-	const redact = (text: string) => text.replaceAll(settings.key, '[redacted]');
-	await seedHome(vm, settings, files);
+	const resume = Boolean(options?.resume);
+	const redact = (text: string) =>
+		redactSecrets(text, [settings.key, settings.decisionApiKey]);
+	await seedHome(vm, settings, files, resume);
 
-	mkdirSync('.alice/runs', { recursive: true, mode: 0o700 });
-	const sessionPath = `.alice/runs/${runId}.jsonl`;
+	const sessionPath = options?.sessionPath
+		? resolve(options.sessionPath)
+		: resolve('.alice/runs', runId, 'session.jsonl');
+	assertRegularOrAbsent(sessionPath);
+	mkdirSync(dirname(sessionPath), { recursive: true, mode: 0o700 });
 	console.log('Pi session:', sessionPath);
-	console.log(settings.prompt);
+	console.log(redact(settings.prompt));
 
-	const sync = createSessionSync(vm, settings.username, sessionPath, redact);
+	const initialSync: SessionSyncState | undefined = resume
+		? await verifyGuestResumeSession(
+				vm,
+				settings.username,
+				options?.piSessionFile,
+				options?.piSyncedBytes,
+			)
+		: undefined;
+	options?.onReady?.();
+	const sync = createSessionSync(
+		vm,
+		settings.username,
+		sessionPath,
+		redact,
+		initialSync,
+	);
+	sync.markActivity();
+	const { startTurn, finishTurn } = createCliTurnTracker(options?.turnHooks);
 
 	const controller = new AbortController();
 	let interrupted = false;
@@ -345,20 +377,25 @@ export async function runAgent(
 	process.once('SIGTERM', onSignal);
 
 	const printer = createStreamPrinter(redact);
-	let streamedTextInMessage = false;
+	const state = { streamedTextInMessage: false, answer: '' };
 
 	const proc = execAsUser(
 		vm,
 		settings.username,
 		runScript,
 		'pi',
-		['json', settings.modelAlias, settings.thinking, settings.prompt],
+		[
+			'json',
+			settings.modelAlias,
+			settings.thinking,
+			initialSync?.sessionFile ?? '',
+			settings.prompt,
+		],
 		{ signal: controller.signal, stderr: 'ignore', stdout: 'pipe' },
 	);
 	// Avoid unhandled rejection if stdout iteration aborts before awaiting proc.
 	proc.catch(() => {});
 
-	let answer = '';
 	try {
 		if (!proc.stdout) throw Error('Guest Pi stdout pipe unavailable');
 
@@ -369,98 +406,33 @@ export async function runAgent(
 			} catch {
 				continue;
 			}
-
-			switch (event.type) {
-				case 'session':
-				case 'agent_end':
-				case 'agent_settled':
-					sync.trigger();
-					break;
-				case 'message_start':
-					streamedTextInMessage = false;
-					break;
-				case 'message_update': {
-					const sub = event.assistantMessageEvent;
-					if (sub?.type === 'thinking_delta' && typeof sub.delta === 'string') {
-						printer.thinkingDelta(sub.delta);
-					} else if (sub?.type === 'thinking_end') {
-						printer.thinkingEnd();
-					} else if (
-						sub?.type === 'text_delta' &&
-						typeof sub.delta === 'string'
-					) {
-						streamedTextInMessage = true;
-						printer.textDelta(sub.delta);
-					} else if (sub?.type === 'text_end') {
-						printer.textEnd();
-					}
-					break;
-				}
-				case 'tool_execution_start': {
-					const name = event.toolName ?? 'tool';
-					const detail = summarizeToolArgs(name, event.args);
-					printer.toolStart(name, detail || undefined);
-					break;
-				}
-				case 'tool_execution_end': {
-					const ms =
-						typeof event.durationMs === 'number'
-							? `(${Math.round(event.durationMs)}ms)`
-							: undefined;
-					printer.toolEnd(event.toolName ?? 'tool', !event.isError, ms);
-					sync.trigger();
-					break;
-				}
-				case 'auto_retry_start': {
-					const delay =
-						typeof event.delayMs === 'number' ? ` in ${event.delayMs}ms` : '';
-					const msg = event.errorMessage ? `: ${event.errorMessage}` : '';
-					printer.status(
-						`↻ retry ${event.attempt ?? '?'}/${event.maxAttempts ?? '?'}${delay}${msg}`,
-					);
-					break;
-				}
-				case 'message_end': {
-					printer.flush();
-					const msg = event.message;
-					if (msg?.role === 'assistant') {
-						if (msg.stopReason === 'stop' && Array.isArray(msg.content)) {
-							const turnText = msg.content
-								.filter(
-									(b): b is { type: 'text'; text: string } =>
-										b.type === 'text' && typeof b.text === 'string',
-								)
-								.map((b) => b.text)
-								.join('');
-							if (turnText) {
-								answer += turnText;
-								if (!streamedTextInMessage) {
-									process.stdout.write(
-										`${redact(turnText)}${turnText.endsWith('\n') ? '' : '\n'}`,
-									);
-								}
-							}
-						} else if (msg.stopReason === 'error' && msg.errorMessage) {
-							printer.error(msg.errorMessage);
-						}
-					}
-					sync.trigger();
-					break;
-				}
-			}
+			handleCliPiEvent(event, {
+				printer,
+				redact,
+				summarizeToolArgs,
+				triggerSync: () => sync.trigger(),
+				startTurn,
+				finishTurn,
+				state,
+			});
 		}
 
 		const result = await proc;
-		if (!result.ok || !answer) throw Error('Guest Pi failed');
-		return { sessionPath, answer };
+		finishTurn();
+		await sync.flush(true, true);
+		if (!result.ok || !state.answer) throw Error('Guest Pi failed');
+		return { sessionPath, answer: state.answer, syncState: sync.getState() };
 	} catch (error) {
-		if (interrupted) return { sessionPath, answer };
+		finishTurn();
+		await sync.flush(true, false);
+		if (interrupted) {
+			return { sessionPath, answer: state.answer, syncState: sync.getState() };
+		}
 		throw error;
 	} finally {
 		process.off('SIGINT', onSignal);
 		process.off('SIGTERM', onSignal);
 		printer.flush();
-		await sync.flush(true);
 		if (interrupted) process.exitCode = 130;
 	}
 }

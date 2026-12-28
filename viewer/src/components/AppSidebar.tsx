@@ -417,7 +417,12 @@ export function AppSidebar({
 																		? 'secondary'
 																		: 'outline'
 															}
-															className="capitalize shrink-0"
+															className={
+																!world.isEnchanting &&
+																world.sourceStatus === 'stale'
+																	? 'capitalize shrink-0 border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400'
+																	: 'capitalize shrink-0'
+															}
 														>
 															{world.isEnchanting
 																? 'enchanting'

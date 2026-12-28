@@ -12,7 +12,10 @@ import {
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { AppSidebar } from './components/AppSidebar.tsx';
 import { DeleteRunDialog } from './components/dialogs/DeleteRunDialog.tsx';
-import { NewRunDialog } from './components/dialogs/NewRunDialog.tsx';
+import {
+	NewRunDialog,
+	type NewRunInitialValues,
+} from './components/dialogs/NewRunDialog.tsx';
 import { SettingsDialog } from './components/dialogs/SettingsDialog.tsx';
 import { RunView } from './components/run/RunView.tsx';
 import { BundleView } from './components/world/BundleView.tsx';
@@ -21,9 +24,34 @@ import { WorldEditorDialog } from './components/world/editor/WorldEditorDialog.t
 import { useAppData } from './hooks/use-app-data.ts';
 import { useThemeSync } from './hooks/use-theme.ts';
 import { useUiStore } from './lib/store.ts';
+import {
+	type RunTrace,
+	THINKING_LEVELS,
+	type ThinkingLevel,
+} from './lib/types.ts';
 
 function mutationErrorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
+}
+
+function buildRerunInitialValues(trace: RunTrace): NewRunInitialValues {
+	const firstUser = trace.timeline.find((e) => e.kind === 'user');
+	const firstPrompt =
+		trace.meta?.prompt ||
+		(firstUser?.kind === 'user' ? firstUser.message.text : '');
+	const rawThinking = trace.meta?.thinking ?? trace.thinkingLevel;
+	const thinking = (THINKING_LEVELS as readonly string[]).includes(rawThinking)
+		? (rawThinking as ThinkingLevel)
+		: undefined;
+	return {
+		world: trace.world,
+		prompt: firstPrompt,
+		model: trace.meta?.model ?? '',
+		worldModel: trace.meta?.worldModel ?? '',
+		decisionModel: trace.meta?.decisionModel ?? '',
+		thinking,
+		isRerun: true,
+	};
 }
 
 export function App() {
@@ -39,9 +67,8 @@ export function App() {
 	const setWorldFilter = useUiStore((s) => s.setWorldFilter);
 
 	const [newRunOpen, setNewRunOpen] = useState(false);
-	const [newRunInitialWorld, setNewRunInitialWorld] = useState<string | null>(
-		null,
-	);
+	const [newRunInitialValues, setNewRunInitialValues] =
+		useState<NewRunInitialValues | null>(null);
 	const [settingsOpen, setSettingsOpen] = useState(false);
 	const [pendingDeleteRunId, setPendingDeleteRunId] = useState<string | null>(
 		null,
@@ -121,7 +148,12 @@ export function App() {
 		activeEnchant !== null && activeEnchant.status === 'running';
 
 	const openNewRun = (worldName: string | null = null) => {
-		setNewRunInitialWorld(worldName);
+		setNewRunInitialValues(worldName ? { world: worldName } : null);
+		setNewRunOpen(true);
+	};
+
+	const openRerun = (trace: RunTrace) => {
+		setNewRunInitialValues(buildRerunInitialValues(trace));
 		setNewRunOpen(true);
 	};
 
@@ -204,6 +236,8 @@ export function App() {
 									<RunView
 										trace={activeTrace}
 										activeRun={activeRunForView}
+										globalActiveRun={activeRun}
+										config={config}
 										worldPremise={
 											worlds.find((w) => w.name === activeTrace.world)?.premise
 										}
@@ -212,6 +246,7 @@ export function App() {
 											setSelectedWorldName(worldName);
 										}}
 										onRunUpdated={handleRunUpdated}
+										onRerun={openRerun}
 										onDeleteRun={setPendingDeleteRunId}
 									/>
 								) : mode === 'worlds' && activeWorld ? (
@@ -265,7 +300,8 @@ export function App() {
 					open={newRunOpen}
 					onOpenChange={setNewRunOpen}
 					worlds={worlds}
-					initialWorld={newRunInitialWorld}
+					config={config}
+					initialValues={newRunInitialValues}
 					activeRun={activeRun}
 					onRunStarted={(runId) => {
 						setMode('runs');

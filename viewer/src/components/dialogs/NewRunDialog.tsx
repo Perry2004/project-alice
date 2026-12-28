@@ -1,5 +1,12 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, Loader2, Play, Sparkles } from 'lucide-react';
+import {
+	AlertCircle,
+	ChevronDown,
+	ChevronRight,
+	Loader2,
+	Play,
+	Sparkles,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -10,6 +17,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
 	Select,
@@ -18,14 +26,32 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
 import { startRun } from '@/lib/api';
-import type { ActiveRunState, WorldSummary } from '@/lib/types';
+import {
+	type ActiveRunState,
+	type PublicAppConfig,
+	THINKING_LEVELS,
+	type ThinkingLevel,
+	type WorldSummary,
+} from '@/lib/types';
+
+export interface NewRunInitialValues {
+	world?: string | null;
+	prompt?: string;
+	model?: string;
+	worldModel?: string;
+	decisionModel?: string;
+	thinking?: ThinkingLevel;
+	isRerun?: boolean;
+}
 
 export function NewRunDialog({
 	open,
 	onOpenChange,
 	worlds,
-	initialWorld,
+	config,
+	initialValues,
 	activeRun,
 	onRunStarted,
 	onOpenActiveRun,
@@ -34,7 +60,8 @@ export function NewRunDialog({
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	worlds: WorldSummary[];
-	initialWorld: string | null;
+	config?: PublicAppConfig;
+	initialValues: NewRunInitialValues | null;
 	activeRun: ActiveRunState | null;
 	onRunStarted: (runId: string) => void;
 	onOpenActiveRun: (runId: string) => void;
@@ -47,8 +74,15 @@ export function NewRunDialog({
 	);
 
 	const [world, setWorld] = useState<string>(
-		initialWorld ?? enchantedWorlds[0]?.name ?? '',
+		initialValues?.world ?? enchantedWorlds[0]?.name ?? '',
 	);
+	const [missingWorldName, setMissingWorldName] = useState<string | null>(null);
+	const [prompt, setPrompt] = useState('');
+	const [model, setModel] = useState('');
+	const [worldModel, setWorldModel] = useState('');
+	const [decisionModel, setDecisionModel] = useState('');
+	const [thinking, setThinking] = useState<ThinkingLevel | ''>('');
+	const [showAdvanced, setShowAdvanced] = useState(false);
 	const wasOpenRef = useRef(false);
 
 	useEffect(() => {
@@ -57,27 +91,39 @@ export function NewRunDialog({
 		if (!open) return;
 
 		if (justOpened) {
-			if (
-				initialWorld &&
-				enchantedWorlds.some((w) => w.name === initialWorld)
-			) {
-				setWorld(initialWorld);
-			} else if (
-				enchantedWorlds.length > 0 &&
-				!enchantedWorlds.some((w) => w.name === world)
-			) {
-				setWorld(enchantedWorlds[0]?.name ?? '');
+			const initWorld = initialValues?.world;
+			if (initWorld && enchantedWorlds.some((w) => w.name === initWorld)) {
+				setWorld(initWorld);
+				setMissingWorldName(null);
+			} else if (initWorld && initialValues?.isRerun) {
+				setWorld('');
+				setMissingWorldName(initWorld);
+			} else {
+				setMissingWorldName(null);
+				if (
+					enchantedWorlds.length > 0 &&
+					!enchantedWorlds.some((w) => w.name === world)
+				) {
+					setWorld(enchantedWorlds[0]?.name ?? '');
+				}
 			}
+			setPrompt(initialValues?.prompt ?? '');
+			setModel(initialValues?.model ?? '');
+			setWorldModel(initialValues?.worldModel ?? '');
+			setDecisionModel(initialValues?.decisionModel ?? '');
+			setThinking(initialValues?.thinking ?? '');
+			setShowAdvanced(Boolean(initialValues?.isRerun));
 			return;
 		}
 
 		if (
+			!missingWorldName &&
 			enchantedWorlds.length > 0 &&
 			!enchantedWorlds.some((w) => w.name === world)
 		) {
 			setWorld(enchantedWorlds[0]?.name ?? '');
 		}
-	}, [open, initialWorld, enchantedWorlds, world]);
+	}, [open, initialValues, enchantedWorlds, world, missingWorldName]);
 
 	const hasActiveRun =
 		activeRun !== null &&
@@ -85,7 +131,15 @@ export function NewRunDialog({
 		activeRun.status !== 'error';
 
 	const startMutation = useMutation({
-		mutationFn: () => startRun({ world }),
+		mutationFn: () =>
+			startRun({
+				world,
+				prompt: prompt.trim() || undefined,
+				model: model.trim() || undefined,
+				worldModel: worldModel.trim() || undefined,
+				decisionModel: decisionModel.trim() || undefined,
+				thinking: thinking || undefined,
+			}),
 		onSuccess: async (state) => {
 			await queryClient.refetchQueries({ queryKey: ['runs'] });
 			onOpenChange(false);
@@ -105,7 +159,9 @@ export function NewRunDialog({
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="sm:max-w-md">
 				<DialogHeader>
-					<DialogTitle>New Run</DialogTitle>
+					<DialogTitle>
+						{initialValues?.isRerun ? 'Re-run From Scratch' : 'New Run'}
+					</DialogTitle>
 				</DialogHeader>
 
 				{hasActiveRun && activeRun && (
@@ -152,12 +208,25 @@ export function NewRunDialog({
 					</div>
 				) : (
 					<form onSubmit={handleSubmit} className="space-y-4">
+						{missingWorldName && !world && (
+							<Alert>
+								<AlertCircle className="size-4" />
+								<AlertDescription className="text-xs">
+									Original world{' '}
+									<code className="font-mono">{missingWorldName}</code> is not
+									available. Select an enchanted world to continue.
+								</AlertDescription>
+							</Alert>
+						)}
 						<div className="space-y-1.5">
 							<Label>World</Label>
 							<Select
 								value={world}
 								onValueChange={(v) => {
-									if (v) setWorld(v);
+									if (v) {
+										setWorld(v);
+										setMissingWorldName(null);
+									}
 								}}
 							>
 								<SelectTrigger className="w-full text-xs">
@@ -174,6 +243,123 @@ export function NewRunDialog({
 									))}
 								</SelectContent>
 							</Select>
+						</div>
+
+						<div className="space-y-1.5">
+							<Label htmlFor="new-run-prompt" className="text-xs">
+								Initial Prompt (optional)
+							</Label>
+							<Textarea
+								id="new-run-prompt"
+								value={prompt}
+								onChange={(e) => setPrompt(e.target.value)}
+								placeholder="Leave empty to boot into interactive chat..."
+								rows={3}
+								className="text-xs resize-y"
+							/>
+						</div>
+
+						<div>
+							<button
+								type="button"
+								onClick={() => setShowAdvanced((v) => !v)}
+								className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+							>
+								{showAdvanced ? (
+									<ChevronDown className="size-3.5" />
+								) : (
+									<ChevronRight className="size-3.5" />
+								)}
+								Model overrides
+							</button>
+
+							{showAdvanced && (
+								<div className="mt-2.5 space-y-3 rounded-md border p-3">
+									<div className="grid grid-cols-2 gap-3">
+										<div className="space-y-1">
+											<Label htmlFor="new-run-model" className="text-xs">
+												Agent Model
+											</Label>
+											<Input
+												id="new-run-model"
+												value={model}
+												onChange={(e) => setModel(e.target.value)}
+												placeholder={config?.model || 'default'}
+												className="h-8 text-xs font-mono"
+											/>
+										</div>
+										<div className="space-y-1">
+											<Label htmlFor="new-run-thinking" className="text-xs">
+												Thinking
+											</Label>
+											<Select
+												value={thinking || '__default__'}
+												onValueChange={(v) => {
+													setThinking(
+														v && v !== '__default__'
+															? (v as ThinkingLevel)
+															: '',
+													);
+												}}
+											>
+												<SelectTrigger
+													id="new-run-thinking"
+													className="w-full h-8 text-xs"
+												>
+													<SelectValue>
+														{thinking ||
+															`Default (${config?.thinking ?? 'low'})`}
+													</SelectValue>
+												</SelectTrigger>
+												<SelectContent>
+													<SelectItem value="__default__" className="text-xs">
+														Default ({config?.thinking ?? 'low'})
+													</SelectItem>
+													{THINKING_LEVELS.map((lvl) => (
+														<SelectItem
+															key={lvl}
+															value={lvl}
+															className="text-xs"
+														>
+															{lvl}
+														</SelectItem>
+													))}
+												</SelectContent>
+											</Select>
+										</div>
+									</div>
+
+									<div className="grid grid-cols-2 gap-3">
+										<div className="space-y-1">
+											<Label htmlFor="new-run-world-model" className="text-xs">
+												World Model
+											</Label>
+											<Input
+												id="new-run-world-model"
+												value={worldModel}
+												onChange={(e) => setWorldModel(e.target.value)}
+												placeholder={config?.worldModel || 'default'}
+												className="h-8 text-xs font-mono"
+											/>
+										</div>
+										<div className="space-y-1">
+											<Label
+												htmlFor="new-run-decision-model"
+												className="text-xs"
+											>
+												Decision Model
+											</Label>
+											<Input
+												id="new-run-decision-model"
+												value={decisionModel}
+												onChange={(e) => setDecisionModel(e.target.value)}
+												placeholder={config?.decisionModel || 'same as agent'}
+												className="h-8 text-xs font-mono"
+											/>
+										</div>
+									</div>
+								</div>
+							)}
 						</div>
 
 						{startMutation.isError && (
@@ -201,7 +387,7 @@ export function NewRunDialog({
 								) : (
 									<Play className="size-4" />
 								)}
-								Start Run
+								{initialValues?.isRerun ? 'Start Re-run' : 'Start Run'}
 							</Button>
 						</DialogFooter>
 					</form>
