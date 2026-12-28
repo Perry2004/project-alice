@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type { SecureContext } from 'node:tls';
 import type { VM } from '@earendil-works/gondolin';
 import DNS from 'dns2';
@@ -6,12 +5,22 @@ import ipaddr from 'ipaddr.js';
 import { getDomain } from 'tldts';
 import { matchesAnyDomain } from '../world/bundle.ts';
 import type { WorldRouting } from '../world/schema.ts';
-import { type PublicHostStatus, resolvePublicHost } from './fetch.ts';
+import {
+	createExternalDnsCache,
+	createHostRegistry,
+	GATEWAY_LAN_IP,
+	type HostRegistry,
+} from './dnsRegistry.ts';
+import {
+	MAX_DNS_TTL_SECONDS,
+	type PublicHostLookupResult,
+	resolvePublicHostRecords,
+} from './fetch.ts';
 import type { WorldTls } from './tls.ts';
 
-const { Packet } = DNS;
+export { GATEWAY_LAN_IP } from './dnsRegistry.ts';
 
-export const GATEWAY_LAN_IP = '192.168.127.1';
+const { Packet } = DNS;
 
 interface GondolinUdpMessage {
 	dstIP: string;
@@ -62,7 +71,9 @@ interface GondolinNetworkStack {
 interface GondolinNetworkBackend {
 	handleSyntheticDns?: (message: GondolinUdpMessage) => void;
 	handleTcpConnect?: (message: GondolinTcpConnectMessage) => unknown;
+	getTlsContextAsync?: (servername: string) => Promise<SecureContext>;
 	createTlsContext?: (servername: string) => Promise<SecureContext>;
+	tlsContexts?: Map<string, unknown>;
 	stack?: GondolinNetworkStack | null;
 	flush?: () => void;
 }
@@ -74,25 +85,6 @@ function isLocalhostName(name: string): boolean {
 const registrableZone = (hostname: string): string | null =>
 	getDomain(hostname, { allowPrivateDomains: true, validHosts: ['home.arpa'] });
 
-function hashToUnicastIpv4(
-	seed: string,
-	usedIps: ReadonlySet<string>,
-): ipaddr.IPv4 {
-	for (let attempt = 0; attempt < 1024; attempt++) {
-		const digest = createHash('sha256').update(`${seed}:${attempt}`).digest();
-		const ip = new ipaddr.IPv4([
-			digest[0] ?? 0,
-			digest[1] ?? 0,
-			digest[2] ?? 0,
-			2 + ((digest[3] ?? 0) % 248),
-		]);
-		if (ip.range() === 'unicast' && !usedIps.has(ip.toString())) {
-			return ip;
-		}
-	}
-	throw Error(`Could not allocate unicast IPv4 for ${seed}`);
-}
-
 export interface WorldDns {
 	readonly nameservers: readonly string[];
 	readonly inferenceIp: string;
@@ -100,19 +92,20 @@ export interface WorldDns {
 	attach(vm: VM): void;
 }
 
+export interface WorldDnsOptions {
+	lookupExternal?: (hostname: string) => Promise<PublicHostLookupResult>;
+	nowMs?: () => number;
+}
+
 function attachNetworkHooks(
 	vm: VM,
 	deps: {
 		handlePacket: (payload: Buffer) => Promise<Buffer | null>;
-		isKnownHostIp: (ip: string) => boolean;
+		registry: HostRegistry;
 		town: {
 			hasHost(hostname: string): boolean;
-			listHosts(): string[];
+			routing: WorldRouting;
 		};
-		hostToIp: Map<string, string>;
-		ipToHost: Map<string, string>;
-		worldIps: Set<string>;
-		externalIps: Set<string>;
 		inferenceIp: string;
 		inferencePort: number;
 		tls?: Pick<WorldTls, 'createSecureContext'>;
@@ -150,7 +143,8 @@ function attachNetworkHooks(
 	if (stack && typeof stack.handleICMP === 'function') {
 		const origHandleIcmp = stack.handleICMP.bind(stack);
 		stack.handleICMP = (data: Buffer, srcIP: Buffer, dstIP: Buffer) => {
-			if (deps.isKnownHostIp(dstIP.join('.'))) {
+			deps.registry.pruneExpiredExternalHosts();
+			if (deps.registry.isKnownHostIp(dstIP.join('.'))) {
 				origHandleIcmp(data, srcIP, dstIP);
 			}
 		};
@@ -158,31 +152,51 @@ function attachNetworkHooks(
 
 	if (deps.tls) {
 		const tls = deps.tls;
-		network.createTlsContext = (servername: string) => {
+		const validateTlsSni = (servername: string): string => {
 			const raw = servername.trim().toLowerCase();
-			const certHost =
-				deps.town.hasHost(raw) || deps.hostToIp.has(raw)
-					? raw
-					: (deps.ipToHost.get(raw) ?? deps.town.listHosts()[0] ?? 'localhost');
-			return tls.createSecureContext(certHost);
+			if (!raw || ipaddr.isValid(raw)) {
+				throw Error(`Missing or invalid TLS SNI: "${raw}"`);
+			}
+			deps.registry.pruneExpiredExternalHosts();
+			if (deps.town.hasHost(raw)) return raw;
+			if (
+				!matchesAnyDomain(raw, deps.town.routing.block) &&
+				deps.registry.hasActiveExternalHost(raw)
+			) {
+				return raw;
+			}
+			network.tlsContexts?.delete(raw);
+			throw Error(`Blocked or unknown TLS host: ${raw}`);
+		};
+
+		if (typeof network.getTlsContextAsync === 'function') {
+			const origGetTlsContextAsync = network.getTlsContextAsync.bind(network);
+			network.getTlsContextAsync = async (servername: string) => {
+				const raw = validateTlsSni(servername);
+				return origGetTlsContextAsync(raw);
+			};
+		}
+
+		network.createTlsContext = async (servername: string) => {
+			const raw = validateTlsSni(servername);
+			return tls.createSecureContext(raw);
 		};
 	}
 
 	if (typeof network.handleTcpConnect === 'function') {
 		const origHandleTcpConnect = network.handleTcpConnect.bind(network);
 		network.handleTcpConnect = (message: GondolinTcpConnectMessage) => {
-			const isWebIp =
-				deps.worldIps.has(message.dstIP) || deps.externalIps.has(message.dstIP);
+			deps.registry.pruneExpiredExternalHosts();
 			const allowed =
 				(message.dstIP === deps.inferenceIp &&
 					message.dstPort === deps.inferencePort) ||
-				(isWebIp &&
+				(deps.registry.isWebIp(message.dstIP) &&
 					(message.dstPort === 80 ||
 						(deps.tls !== undefined && message.dstPort === 443)));
 			if (allowed) return origHandleTcpConnect(message);
 
 			const currentStack = network.stack;
-			if (deps.isKnownHostIp(message.dstIP)) {
+			if (deps.registry.isKnownHostIp(message.dstIP)) {
 				const session = currentStack?.natTable?.get(message.key);
 				if (session && typeof currentStack?.sendTCP === 'function') {
 					currentStack.sendTCP(
@@ -215,6 +229,7 @@ export function createWorldDns(
 	},
 	inferenceUrl: string,
 	tls?: Pick<WorldTls, 'createSecureContext'>,
+	options?: WorldDnsOptions,
 ): WorldDns {
 	const parsedInference = new URL(inferenceUrl);
 	const inferenceHost = parsedInference.hostname.toLowerCase();
@@ -224,36 +239,15 @@ export function createWorldDns(
 	const inferenceIsIp = ipaddr.isValid(inferenceHost);
 	const inferenceIp = inferenceIsIp ? inferenceHost : GATEWAY_LAN_IP;
 	const nameservers: readonly string[] = [GATEWAY_LAN_IP];
-	const usedIps = new Set<string>([GATEWAY_LAN_IP, inferenceIp]);
-	const worldIps = new Set<string>();
-	const externalIps = new Set<string>();
-	const hostToIp = new Map<string, string>();
-	const ipToHost = new Map<string, string>();
-	const externalDnsCache = new Map<string, Promise<PublicHostStatus>>();
-
-	function allocateIp(hostname: string, external: boolean): string {
-		const normalized = hostname.toLowerCase();
-		const existing = hostToIp.get(normalized);
-		if (existing) return existing;
-		const ip = hashToUnicastIpv4(
-			`${external ? 'ext' : 'world'}-host:${normalized}`,
-			usedIps,
-		).toString();
-		usedIps.add(ip);
-		(external ? externalIps : worldIps).add(ip);
-		hostToIp.set(normalized, ip);
-		ipToHost.set(ip, normalized);
-		return ip;
-	}
-
-	function isKnownHostIp(ip: string): boolean {
-		return (
-			ip === GATEWAY_LAN_IP ||
-			ip === inferenceIp ||
-			worldIps.has(ip) ||
-			externalIps.has(ip)
-		);
-	}
+	const nowMs = options?.nowMs ?? (() => Date.now());
+	const resolveExternal =
+		options?.lookupExternal ?? ((host) => resolvePublicHostRecords(host));
+	const registry = createHostRegistry(inferenceIp, nowMs);
+	const lookupExternalHost = createExternalDnsCache(
+		resolveExternal,
+		nowMs,
+		(evicted) => registry.revokeExternalHost(evicted),
+	);
 
 	function isKnownWorldZone(hostname: string): boolean {
 		const targetZone = registrableZone(hostname);
@@ -266,18 +260,6 @@ export function createWorldDns(
 			.some((host) => registrableZone(host) === targetZone);
 	}
 
-	function lookupExternalHost(hostname: string): Promise<PublicHostStatus> {
-		let pending = externalDnsCache.get(hostname);
-		if (!pending) {
-			pending = resolvePublicHost(hostname).then((status) => {
-				if (status === 'error') externalDnsCache.delete(hostname);
-				return status;
-			});
-			externalDnsCache.set(hostname, pending);
-		}
-		return pending;
-	}
-
 	async function handlePacket(payload: Buffer): Promise<Buffer | null> {
 		let request: DNS.Packet;
 		try {
@@ -288,16 +270,22 @@ export function createWorldDns(
 		const question = request.header.qr === 0 ? request.questions[0] : undefined;
 		if (!question) return null;
 
-		const respond = (rcode: number, address?: string) => {
+		const respond = (
+			rcode: number,
+			addresses?: readonly string[],
+			ttl = MAX_DNS_TTL_SECONDS,
+		) => {
 			const response =
 				rcode === Packet.RCODE.NOERROR
 					? Packet.createResponseFromRequest(request)
 					: Packet.createErrorResponseFromRequest(request, rcode);
 			response.header.ra = 1;
-			if (address) {
-				response.answers.push(
-					Packet.createResourceFromQuestion(question, { ttl: 300, address }),
-				);
+			if (addresses) {
+				for (const address of addresses) {
+					response.answers.push(
+						Packet.createResourceFromQuestion(question, { ttl, address }),
+					);
+				}
 			}
 			return response.toBuffer();
 		};
@@ -310,9 +298,9 @@ export function createWorldDns(
 		if (isLocalhostName(name)) {
 			const ip =
 				question.type === Packet.TYPE.A
-					? '127.0.0.1'
+					? ['127.0.0.1']
 					: question.type === Packet.TYPE.AAAA
-						? '::1'
+						? ['::1']
 						: undefined;
 			return respond(Packet.RCODE.NOERROR, ip);
 		}
@@ -320,14 +308,16 @@ export function createWorldDns(
 		if (!inferenceIsIp && name === inferenceHost) {
 			return respond(
 				Packet.RCODE.NOERROR,
-				question.type === Packet.TYPE.A ? inferenceIp : undefined,
+				question.type === Packet.TYPE.A ? [inferenceIp] : undefined,
 			);
 		}
 
 		if (town.hasHost(name)) {
 			return respond(
 				Packet.RCODE.NOERROR,
-				question.type === Packet.TYPE.A ? allocateIp(name, false) : undefined,
+				question.type === Packet.TYPE.A
+					? [registry.allocateVirtualIp(name)]
+					: undefined,
 			);
 		}
 
@@ -339,18 +329,48 @@ export function createWorldDns(
 			town.routing.external === 'unreachable' ||
 			matchesAnyDomain(name, town.routing.block)
 		) {
+			registry.revokeExternalHost(name);
 			return respond(Packet.RCODE.SERVFAIL);
 		}
 
-		const status = await lookupExternalHost(name);
-		if (status === 'ok') {
+		const {
+			result: lookup,
+			expiresAt,
+			generation,
+			superseded,
+		} = await lookupExternalHost(name);
+		if (lookup.status === 'ok') {
+			// Gondolin's VM network stack is IPv4-only: serve real A records for
+			// dual-stack/IPv4 hosts, or a reachable fallback IPv4 for IPv6-only hosts,
+			// and return NODATA for AAAA so the guest never gets an unreachable IPv6.
+			const reachableIpv4 =
+				lookup.ipv4.length > 0
+					? lookup.ipv4
+					: lookup.ipv6.length > 0
+						? [registry.allocateFallbackIpv4(name)]
+						: [];
+			if (!superseded) {
+				registry.registerExternalHost(
+					name,
+					reachableIpv4,
+					expiresAt,
+					generation,
+				);
+			}
+			const remainingTtl = Math.max(1, Math.ceil((expiresAt - nowMs()) / 1000));
 			return respond(
 				Packet.RCODE.NOERROR,
-				question.type === Packet.TYPE.A ? allocateIp(name, true) : undefined,
+				question.type === Packet.TYPE.A ? reachableIpv4 : undefined,
+				remainingTtl,
 			);
 		}
+		if (!superseded) {
+			registry.revokeExternalHost(name, generation);
+		}
 		return respond(
-			status === 'not_found' ? Packet.RCODE.NXDOMAIN : Packet.RCODE.SERVFAIL,
+			lookup.status === 'not_found'
+				? Packet.RCODE.NXDOMAIN
+				: Packet.RCODE.SERVFAIL,
 		);
 	}
 
@@ -361,12 +381,8 @@ export function createWorldDns(
 		attach(vm: VM) {
 			attachNetworkHooks(vm, {
 				handlePacket,
-				isKnownHostIp,
+				registry,
 				town,
-				hostToIp,
-				ipToHost,
-				worldIps,
-				externalIps,
 				inferenceIp,
 				inferencePort,
 				tls,

@@ -231,7 +231,7 @@ export function createWriteTools(deps: WriteToolDeps) {
 
 		upsert_home_file: tool({
 			description:
-				'Create or update a file in /home/alice/ (plain safe filename, no AGENTS.md/CLAUDE.md, valid ISO UTC asOf <= now and obeying any editing cutoff). Use https:// links.',
+				'Create or update a file in the guest home directory (plain safe filename, no AGENTS.md/CLAUDE.md, valid ISO UTC asOf <= now and obeying any editing cutoff). Use https:// links.',
 			inputSchema: z.object({
 				name: z.string(),
 				text: z.string(),

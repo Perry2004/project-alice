@@ -1,10 +1,18 @@
-import { lookup } from 'node:dns/promises';
+import type { LookupAddress, LookupOptions } from 'node:dns';
+import { lookup, resolve4, resolve6 } from 'node:dns/promises';
+import http from 'node:http';
+import https from 'node:https';
+import type { Readable } from 'node:stream';
+import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { load } from 'cheerio';
 import ipaddr from 'ipaddr.js';
 
 const MAX_REDIRECTS = 5;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 15_000;
+const DNS_LOOKUP_TIMEOUT_MS = 5_000;
+export const MIN_DNS_TTL_SECONDS = 30;
+export const MAX_DNS_TTL_SECONDS = 300;
 const USER_AGENT =
 	'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
@@ -21,22 +29,207 @@ const KEPT_HEADERS = new Set([
 
 export type PublicHostStatus = 'ok' | 'not_found' | 'blocked' | 'error';
 
+export interface PublicHostLookupResult {
+	status: PublicHostStatus;
+	ipv4: string[];
+	ipv6: string[];
+	ttlSeconds: number;
+}
+
+function clampDnsTtl(rawTtl: number | undefined): number {
+	if (rawTtl === undefined || !Number.isFinite(rawTtl)) {
+		return MAX_DNS_TTL_SECONDS;
+	}
+	return Math.min(
+		MAX_DNS_TTL_SECONDS,
+		Math.max(MIN_DNS_TTL_SECONDS, Math.floor(rawTtl)),
+	);
+}
+
+function withTimeout<T>(
+	promise: Promise<T>,
+	timeoutMs: number,
+	label: string,
+): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	return Promise.race([
+		promise,
+		new Promise<never>((_resolve, reject) => {
+			timer = setTimeout(() => {
+				const err = new Error(`DNS lookup timed out for ${label}`);
+				(err as NodeJS.ErrnoException).code = 'ETIMEDOUT';
+				reject(err);
+			}, timeoutMs);
+			timer.unref?.();
+		}),
+	]).finally(() => {
+		if (timer !== undefined) clearTimeout(timer);
+	});
+}
+
+function classifyRecords(
+	entries: ReadonlyArray<{ address: string; ttl?: number }>,
+): PublicHostLookupResult {
+	if (entries.length === 0) {
+		return {
+			status: 'not_found',
+			ipv4: [],
+			ipv6: [],
+			ttlSeconds: MAX_DNS_TTL_SECONDS,
+		};
+	}
+	const ipv4: string[] = [];
+	const ipv6: string[] = [];
+	const seen4 = new Set<string>();
+	const seen6 = new Set<string>();
+	let minTtl: number | undefined;
+	for (const rec of entries) {
+		const parsed = ipaddr.parse(rec.address);
+		if (parsed.range() !== 'unicast') {
+			return {
+				status: 'blocked',
+				ipv4: [],
+				ipv6: [],
+				ttlSeconds: MAX_DNS_TTL_SECONDS,
+			};
+		}
+		if (rec.ttl !== undefined && Number.isFinite(rec.ttl)) {
+			minTtl = minTtl === undefined ? rec.ttl : Math.min(minTtl, rec.ttl);
+		}
+		const normalized = parsed.toString();
+		if (parsed.kind() === 'ipv4') {
+			if (!seen4.has(normalized)) {
+				seen4.add(normalized);
+				ipv4.push(normalized);
+			}
+		} else if (!seen6.has(normalized)) {
+			seen6.add(normalized);
+			ipv6.push(normalized);
+		}
+	}
+	return { status: 'ok', ipv4, ipv6, ttlSeconds: clampDnsTtl(minTtl) };
+}
+
+function isNotFoundCode(code: string | undefined): boolean {
+	return code === 'ENOTFOUND' || code === 'ENODATA';
+}
+
+export async function resolvePublicHostRecords(
+	hostname: string,
+	timeoutMs = DNS_LOOKUP_TIMEOUT_MS,
+): Promise<PublicHostLookupResult> {
+	const bare = hostname.replace(/^\[|\]$/g, '');
+	if (ipaddr.isValid(bare)) {
+		return classifyRecords([{ address: bare }]);
+	}
+
+	try {
+		const [res4, res6] = await withTimeout(
+			Promise.allSettled([
+				resolve4(bare, { ttl: true }),
+				resolve6(bare, { ttl: true }),
+			]),
+			timeoutMs,
+			bare,
+		);
+		const entries: Array<{ address: string; ttl?: number }> = [];
+		if (res4.status === 'fulfilled') entries.push(...res4.value);
+		if (res6.status === 'fulfilled') entries.push(...res6.value);
+		if (entries.length > 0) {
+			return classifyRecords(entries);
+		}
+		const code4 =
+			res4.status === 'rejected'
+				? (res4.reason as NodeJS.ErrnoException)?.code
+				: undefined;
+		const code6 =
+			res6.status === 'rejected'
+				? (res6.reason as NodeJS.ErrnoException)?.code
+				: undefined;
+		if (
+			(res4.status === 'fulfilled' || isNotFoundCode(code4)) &&
+			(res6.status === 'fulfilled' || isNotFoundCode(code6))
+		) {
+			return {
+				status: 'not_found',
+				ipv4: [],
+				ipv6: [],
+				ttlSeconds: MAX_DNS_TTL_SECONDS,
+			};
+		}
+	} catch {
+		// Fall through to system lookup fallback
+	}
+
+	try {
+		const records = await withTimeout(
+			lookup(bare, { all: true, verbatim: true }),
+			timeoutMs,
+			bare,
+		);
+		return classifyRecords(records);
+	} catch (error) {
+		const code = (error as NodeJS.ErrnoException)?.code;
+		return {
+			status: isNotFoundCode(code) ? 'not_found' : 'error',
+			ipv4: [],
+			ipv6: [],
+			ttlSeconds: MAX_DNS_TTL_SECONDS,
+		};
+	}
+}
+
 export async function resolvePublicHost(
 	hostname: string,
 ): Promise<PublicHostStatus> {
-	try {
-		const records = await lookup(hostname, { all: true, verbatim: true });
-		if (records.length === 0) return 'not_found';
-		for (const rec of records) {
-			const parsed = ipaddr.parse(rec.address);
-			if (parsed.range() !== 'unicast') return 'blocked';
+	const result = await resolvePublicHostRecords(hostname);
+	return result.status;
+}
+
+export function createPinnedLookup(resolved: PublicHostLookupResult) {
+	const pinned: LookupAddress[] = [
+		...resolved.ipv4.map((address): LookupAddress => ({ address, family: 4 })),
+		...resolved.ipv6.map((address): LookupAddress => ({ address, family: 6 })),
+	];
+	return (
+		_hostname: string,
+		options: LookupOptions | number | undefined,
+		callback: (
+			err: NodeJS.ErrnoException | null,
+			address: string | LookupAddress[],
+			family?: number,
+		) => void,
+	) => {
+		const opts =
+			typeof options === 'number' ? { family: options } : (options ?? {});
+		const wantedFamily =
+			opts.family === 4 || opts.family === 6 ? opts.family : undefined;
+		const filtered = wantedFamily
+			? pinned.filter((entry) => entry.family === wantedFamily)
+			: pinned;
+		if (filtered.length === 0) {
+			const err = new Error(
+				'No pinned public IP available',
+			) as NodeJS.ErrnoException;
+			err.code = 'ENOTFOUND';
+			callback(err, '');
+			return;
 		}
-		return 'ok';
-	} catch (error) {
-		const code = (error as NodeJS.ErrnoException)?.code;
-		if (code === 'ENOTFOUND' || code === 'ENODATA') return 'not_found';
-		return 'error';
-	}
+		if (opts.all) {
+			callback(null, filtered);
+			return;
+		}
+		const first = filtered[0];
+		if (!first) {
+			const err = new Error(
+				'No pinned public IP available',
+			) as NodeJS.ErrnoException;
+			err.code = 'ENOTFOUND';
+			callback(err, '');
+			return;
+		}
+		callback(null, first.address, first.family);
+	};
 }
 
 export function isTextContentType(contentType: string): boolean {
@@ -88,48 +281,115 @@ export function extractHtmlPreview(html: string): {
 	return { title: title || undefined, excerpt };
 }
 
-function scrubHeaders(raw: Headers, now: Date): Record<string, string> {
+function headerValue(
+	headers: http.IncomingHttpHeaders,
+	name: string,
+): string | undefined {
+	const raw = headers[name];
+	if (typeof raw === 'string') return raw;
+	if (Array.isArray(raw)) return raw.join(', ');
+	return undefined;
+}
+
+function scrubHeaders(
+	raw: http.IncomingHttpHeaders,
+	now: Date,
+): Record<string, string> {
 	const headers: Record<string, string> = { date: now.toUTCString() };
-	for (const [key, value] of raw.entries()) {
-		const lower = key.toLowerCase();
-		if (!KEPT_HEADERS.has(lower) || lower === 'date') continue;
-		if (lower === 'last-modified') {
+	for (const key of KEPT_HEADERS) {
+		if (key === 'date') continue;
+		const value = headerValue(raw, key);
+		if (!value) continue;
+		if (key === 'last-modified') {
 			const parsed = Date.parse(value);
-			headers[lower] =
+			headers[key] =
 				!Number.isNaN(parsed) && parsed > now.getTime()
 					? now.toUTCString()
 					: value;
 		} else {
-			headers[lower] = value;
+			headers[key] = value;
 		}
 	}
 	return headers;
 }
 
-async function readBoundedBytes(response: Response): Promise<Uint8Array> {
-	const reader = response.body?.getReader();
-	if (!reader) return new Uint8Array();
-	const chunks: Uint8Array[] = [];
-	let total = 0;
-	for (;;) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		if (value) {
-			total += value.byteLength;
+function decodedStream(res: http.IncomingMessage): Readable {
+	const encoding = headerValue(res.headers, 'content-encoding')
+		?.trim()
+		.toLowerCase();
+	if (encoding === 'gzip' || encoding === 'x-gzip') {
+		return res.pipe(createGunzip());
+	}
+	if (encoding === 'deflate') {
+		return res.pipe(createInflate());
+	}
+	if (encoding === 'br') {
+		return res.pipe(createBrotliDecompress());
+	}
+	return res;
+}
+
+function readBoundedStream(res: http.IncomingMessage): Promise<Uint8Array> {
+	return new Promise((resolve, reject) => {
+		const stream = decodedStream(res);
+		const chunks: Buffer[] = [];
+		let total = 0;
+		let settled = false;
+		const fail = (err: Error) => {
+			if (settled) return;
+			settled = true;
+			res.destroy();
+			stream.destroy();
+			reject(err);
+		};
+		stream.on('data', (chunk: Buffer) => {
+			total += chunk.byteLength;
 			if (total > MAX_BODY_BYTES) {
-				await reader.cancel();
-				throw Error(`Real-web response exceeded ${MAX_BODY_BYTES} bytes`);
+				fail(Error(`Real-web response exceeded ${MAX_BODY_BYTES} bytes`));
+				return;
 			}
-			chunks.push(value);
-		}
-	}
-	const out = new Uint8Array(total);
-	let offset = 0;
-	for (const chunk of chunks) {
-		out.set(chunk, offset);
-		offset += chunk.byteLength;
-	}
-	return out;
+			chunks.push(chunk);
+		});
+		stream.on('end', () => {
+			if (settled) return;
+			settled = true;
+			resolve(new Uint8Array(Buffer.concat(chunks, total)));
+		});
+		stream.on('error', (err) => fail(err));
+		res.on('error', (err) => fail(err));
+	});
+}
+
+function requestWithPinnedDns(
+	target: URL,
+	resolved: PublicHostLookupResult,
+): Promise<http.IncomingMessage> {
+	return new Promise((resolve, reject) => {
+		const transport = target.protocol === 'https:' ? https : http;
+		const req = transport.request(
+			target,
+			{
+				method: 'GET',
+				agent: false,
+				lookup: createPinnedLookup(resolved) as never,
+				servername:
+					target.protocol === 'https:' && !ipaddr.isValid(target.hostname)
+						? target.hostname
+						: undefined,
+				headers: {
+					'user-agent': USER_AGENT,
+					accept:
+						'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+					'accept-language': 'en-US,en;q=0.9',
+					'accept-encoding': 'gzip, deflate, br',
+				},
+				signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+			},
+			(res) => resolve(res),
+		);
+		req.on('error', reject);
+		req.end();
+	});
 }
 
 export interface FetchedResource {
@@ -155,35 +415,28 @@ export async function fetchRealResource(
 	for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
 		if (!['http:', 'https:'].includes(current.protocol)) return undefined;
 		if (allowHost && !allowHost(current.hostname)) return undefined;
-		if ((await resolvePublicHost(current.hostname)) !== 'ok') return undefined;
+		const resolved = await resolvePublicHostRecords(current.hostname);
+		if (
+			resolved.status !== 'ok' ||
+			(resolved.ipv4.length === 0 && resolved.ipv6.length === 0)
+		) {
+			return undefined;
+		}
 
-		let response: Response;
+		let response: http.IncomingMessage;
 		try {
-			response = await fetch(current, {
-				method: 'GET',
-				redirect: 'manual',
-				headers: {
-					'user-agent': USER_AGENT,
-					accept:
-						'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-					'accept-language': 'en-US,en;q=0.9',
-				},
-				signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-			});
+			response = await requestWithPinnedDns(current, resolved);
 		} catch {
 			return undefined;
 		}
 
-		if (
-			response.status >= 300 &&
-			response.status < 400 &&
-			response.headers.get('location')
-		) {
-			const next = response.headers.get('location');
-			await response.body?.cancel();
-			if (!next || hop === MAX_REDIRECTS) return undefined;
+		const status = response.statusCode ?? 0;
+		const location = headerValue(response.headers, 'location');
+		if (status >= 300 && status < 400 && location) {
+			response.resume();
+			if (hop === MAX_REDIRECTS) return undefined;
 			try {
-				current = new URL(next, current);
+				current = new URL(location, current);
 			} catch {
 				return undefined;
 			}
@@ -191,10 +444,15 @@ export async function fetchRealResource(
 		}
 
 		const contentType =
-			response.headers.get('content-type')?.trim() ||
+			headerValue(response.headers, 'content-type')?.trim() ||
 			'application/octet-stream';
 		const headers = scrubHeaders(response.headers, now);
-		const bytes = await readBoundedBytes(response);
+		let bytes: Uint8Array;
+		try {
+			bytes = await readBoundedStream(response);
+		} catch {
+			return undefined;
+		}
 		const staticAsset = isStaticAsset(current, contentType);
 		const textLike = isTextContentType(contentType);
 
@@ -202,7 +460,7 @@ export async function fetchRealResource(
 			return {
 				url: target.href,
 				finalUrl: current.href,
-				status: response.status,
+				status,
 				contentType,
 				headers,
 				isStatic: staticAsset,
@@ -220,7 +478,7 @@ export async function fetchRealResource(
 		return {
 			url: target.href,
 			finalUrl: current.href,
-			status: response.status,
+			status,
 			contentType,
 			headers,
 			isStatic: false,

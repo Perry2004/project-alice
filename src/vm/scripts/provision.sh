@@ -8,5 +8,4 @@ ln -s /opt/pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js /u
 rm -rf /root/.npm /root/.cache
 # alpine-base ships these outside the package database.
 rm -rf /usr/lib/python* /usr/lib/libpython* /usr/lib/node_modules /usr/lib/ssh /usr/bin/python* /usr/bin/uv* /usr/bin/npm /usr/bin/npx /usr/bin/ssh* /usr/sbin/sshd /usr/bin/scp /usr/bin/sftp
-adduser -D -s /bin/bash alice
 sync

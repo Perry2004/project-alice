@@ -278,6 +278,61 @@ function recordGeneratedOutcome(params: {
 	};
 }
 
+export async function augmentFetchedPage(params: {
+	rt: WorldRuntime;
+	href: string;
+	host: string;
+	fetched: FetchedResource & { bodyText: string };
+	now: Date;
+	brief: string;
+	lore: WorldBundle['lore'];
+	relatedPages: RenderedPage[];
+	requireEdits: boolean;
+}): Promise<RenderedPage | undefined> {
+	const { rt, href, host, fetched, now, brief, lore, relatedPages } = params;
+	const baseInput = {
+		url: href,
+		contentType: fetched.contentType,
+		originalBody: fetched.bodyText,
+		now,
+		premise: rt.bundle.premise,
+		lore,
+		relatedPages,
+	};
+	const effectiveEdits = (result: { editsApplied: number; body: string }) =>
+		result.body === fetched.bodyText ? 0 : result.editsApplied;
+	let augmented = await rt.augment({ ...baseInput, brief });
+	if (
+		effectiveEdits(augmented) === 0 &&
+		(params.requireEdits || augmented.hitStepLimit)
+	) {
+		const retryReason = augmented.hitStepLimit
+			? 'applied 0 effective edits before hitting the step limit'
+			: 'applied 0 effective edits';
+		augmented = await rt.augment({
+			...baseInput,
+			brief: `${brief}\n\nRetry notice: The previous augmentation attempt ${retryReason}. Apply surgical replace_text edits now so this page reflects the world premise and aligns visible dates/timestamps with currentTimeUtc (${now.toISOString()}).`,
+		});
+		if (effectiveEdits(augmented) === 0) return undefined;
+	}
+	const { 'last-modified': _droppedLastMod, ...augmentHeaders } =
+		fetched.headers;
+	return {
+		url: href,
+		host,
+		private: false,
+		status: fetched.status,
+		contentType: fetched.contentType,
+		headers: augmentHeaders,
+		title: augmented.title,
+		body: augmented.body,
+		origin: 'augment',
+		summary: augmented.summary,
+		facts: augmented.facts,
+		links: extractWorldUrls(augmented.body).filter((l) => l !== href),
+	};
+}
+
 export async function executeRoutedRequest(
 	rt: WorldRuntime,
 	req: WorldRequest,
@@ -363,35 +418,22 @@ export async function executeRoutedRequest(
 
 		if (decision.action === 'augment' && fetched?.bodyText !== undefined) {
 			outcome.emitStage('augmenting');
-			const augmented = await rt.augment({
-				url: href,
-				contentType: fetched.contentType,
-				originalBody: fetched.bodyText,
+			const page = await augmentFetchedPage({
+				rt,
+				href,
+				host,
+				fetched: { ...fetched, bodyText: fetched.bodyText },
 				now,
-				premise: rt.bundle.premise,
 				brief: decision.brief,
 				lore,
 				relatedPages,
+				requireEdits: forcedAction === 'augment',
 			});
-			const { 'last-modified': _droppedLastMod, ...augmentHeaders } =
-				fetched.headers;
-			const page: RenderedPage = {
-				url: href,
-				host,
-				private: false,
-				status: fetched.status,
-				contentType: fetched.contentType,
-				headers: augmentHeaders,
-				title: augmented.title,
-				body: augmented.body,
-				origin: 'augment',
-				summary: augmented.summary,
-				facts: augmented.facts,
-				links: extractWorldUrls(augmented.body).filter((l) => l !== href),
-			};
-			if (isFreshEpoch()) rt.store.recordPage(page, true);
-			outcome.finish('augment', decisionSource, decision.reason);
-			return toHttpResponse(page);
+			if (page) {
+				if (isFreshEpoch()) rt.store.recordPage(page, true);
+				outcome.finish('augment', decisionSource, decision.reason);
+				return toHttpResponse(page);
+			}
 		}
 
 		outcome.emitStage(isGet ? 'generating' : 'mutating');

@@ -34,6 +34,7 @@ export const IssueCategorySchema = z.enum([
 	'chronology_cutoff',
 	'routing_mismatch',
 	'consistency',
+	'realism_leak',
 ]);
 
 export const ReviewIssueSchema = z.object({

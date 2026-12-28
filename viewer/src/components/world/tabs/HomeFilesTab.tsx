@@ -27,9 +27,7 @@ export function HomeFilesTab({ files }: { files: ParsedBundle['homeFiles'] }) {
 		return (
 			<Alert>
 				<FolderOpen className="size-4" />
-				<AlertDescription>
-					No <code className="font-mono">/home/alice</code> files.
-				</AlertDescription>
+				<AlertDescription>No guest home files.</AlertDescription>
 			</Alert>
 		);
 	}

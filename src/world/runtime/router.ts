@@ -271,7 +271,7 @@ Rules:
   - Choose "generate" when the real page should be replaced entirely with an in-world page (including search/news results, sites altered by the premise, or real fetch failures/404s for in-world resources).
   - Choose "not_found" if the resource doesn't exist in-world, or "unreachable" ONLY if this domain itself should be offline/non-existent in-world (never use "unreachable" merely because the real page conflicts with the world).
 - Select only the minimal relevantLoreIds and relevantPageUrls actually needed (0–6 items typical; return [] when none are needed).
-- Write a concise 1–2 sentence brief describing what to render or edit (or "" if not applicable) and a short reason.`;
+- Write a concise 1–2 sentence brief describing what to render or edit (for "augment" on HTML feed/news/community pages, specify 1–3 subtle, community-toned edits while keeping ~70%+ of the real page untouched; for JSON/API responses, specify minimal schema-preserving edits; use "" if not applicable) and a short reason.`;
 
 		if (!responsesFallback) {
 			throw Error('Decision router fallback model is not initialized.');
@@ -419,7 +419,7 @@ async function decideViaDecisionsApi(
 
 	const brief =
 		action === 'augment'
-			? 'Apply minimal inline edits so facts, names, and dates on this real page align with the world premise, selected lore, and currentTimeUtc.'
+			? 'Apply minimal inline edits so facts, names, and dates on this real page align with the world premise, selected lore, and currentTimeUtc. For HTML feed/news/community pages, preserve the majority (~70%+) of genuine real-world items and blend in only 1–3 natural, community-toned items; for JSON/API responses, keep the schema and unaffected fields intact; never emit meta-artifacts.'
 			: '';
 
 	return {
