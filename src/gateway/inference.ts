@@ -72,7 +72,37 @@ function publicEvents(key: string, modelAlias: string) {
 			}
 			if (!isRecord(event)) return;
 			const { type, response } = event;
-			if (typeof type !== 'string' || !PUBLIC_EVENT_TYPE.test(type)) return;
+			if (typeof type !== 'string') return;
+
+			if (type === 'response.failed' || type === 'error') {
+				const failedId = isRecord(response)
+					? ({ ...response } as { id?: unknown }).id
+					: undefined;
+				const sanitized =
+					type === 'response.failed'
+						? {
+								type: 'response.failed',
+								response: {
+									id: failedId,
+									model: modelAlias,
+									status: 'failed',
+									error: {
+										code: 'server_error',
+										message:
+											'The inference backend failed to complete the response.',
+									},
+								},
+							}
+						: {
+								type: 'error',
+								code: 'server_error',
+								message: 'The inference backend encountered an error.',
+							};
+				out.enqueue(`event: ${type}\ndata: ${JSON.stringify(sanitized)}\n\n`);
+				return;
+			}
+
+			if (!PUBLIC_EVENT_TYPE.test(type)) return;
 
 			if (response !== undefined) {
 				if (!isRecord(response)) return;

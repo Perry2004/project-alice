@@ -1,10 +1,21 @@
 import { STATUS_CODES } from 'node:http';
 import type { VMOptions } from '@earendil-works/gondolin';
-import type { RenderedPage } from '../world/schema.ts';
+import { createLogger, sanitizeLogUrl } from '../logger.ts';
+
+const log = createLogger('gateway');
 
 // Signal Gondolin's HTTP bridge to close the guest TCP connection cleanly
 // without emitting a synthetic HTTP 403 response or touching host DNS/network.
 const GUEST_CLOSED_MARKER = Symbol.for('gondolin.net.guestClosed');
+const ALLOWED_METHODS = new Set([
+	'GET',
+	'HEAD',
+	'POST',
+	'PUT',
+	'PATCH',
+	'DELETE',
+]);
+const MAX_REQUEST_BODY_CHARS = 256 * 1024;
 
 function unreachable(): Error {
 	const error = new Error('unreachable') as Error & Record<symbol, boolean>;
@@ -24,23 +35,43 @@ function normalizedPort(url: URL): string {
 	return url.port || (url.protocol === 'https:' ? '443' : '80');
 }
 
+const BODYLESS_STATUSES = new Set([204, 205, 304]);
+
 function httpResponse(
 	status: number,
-	body: string,
+	body: string | Uint8Array,
 	now: Date,
 	headers?: Record<string, string>,
 ): Response {
-	return new Response(body, {
+	const payload = BODYLESS_STATUSES.has(status)
+		? null
+		: typeof body === 'string'
+			? body
+			: new Uint8Array(body).buffer;
+	return new Response(payload, {
 		status,
 		statusText: STATUS_CODES[status],
-		headers: { date: now.toUTCString(), ...headers },
+		headers: { ...headers, date: now.toUTCString() },
 	});
+}
+
+export interface WorldRequest {
+	method: string;
+	url: URL;
+	headers: Record<string, string>;
+	body?: string;
+}
+
+export interface WorldResponse {
+	status: number;
+	contentType: string;
+	headers?: Record<string, string>;
+	body: string | Uint8Array;
 }
 
 export function gateway(
 	town: {
-		get(url: URL): Promise<RenderedPage | undefined>;
-		hasHost(hostname: string): boolean;
+		handle(request: WorldRequest): Promise<WorldResponse | undefined>;
 		now(): Date;
 	},
 	inference: {
@@ -63,25 +94,65 @@ export function gateway(
 		dns: { mode: 'synthetic', syntheticHostMapping: 'per-host' },
 		allowWebSockets: false,
 		maxHttpBodyBytes: 2 ** 21,
+		// Stream inference responses directly through Gondolin's fetch hook (avoiding
+		// shortCircuitResponse buffering in onRequest) while keeping all other hosts blocked.
+		fetch: async (input, init) => {
+			const req = new Request(
+				input as unknown as string | URL | Request,
+				init as unknown as RequestInit,
+			);
+			const url = new URL(req.url);
+			if (isInferenceTarget(url)) return inference.handler(req) as never;
+			throw unreachable();
+		},
 		httpHooks: {
-			isIpAllowed: () => false,
+			isIpAllowed: (info) => info.ip === inference.ip,
 			onRequest: async (request) => {
 				const url = new URL(request.url);
-				if (isInferenceTarget(url)) return inference.handler(request);
-				if (!town.hasHost(url.hostname)) throw unreachable();
-				if (request.method !== 'GET') {
+				if (isInferenceTarget(url)) {
+					// Rewrite synthetic hostname to its IP literal so Gondolin's
+					// ensureIpAllowed never queries host DNS for llm.home.arpa.
+					if (url.hostname.toLowerCase() !== inference.ip) {
+						url.hostname = inference.ip;
+						return new Request(url, request);
+					}
+					return;
+				}
+				const method = request.method.toUpperCase();
+				if (!ALLOWED_METHODS.has(method)) {
 					return httpResponse(405, 'Method Not Allowed', town.now(), {
-						allow: 'GET',
+						allow: 'GET, HEAD, POST, PUT, PATCH, DELETE',
 					});
 				}
+				const headers: Record<string, string> = {};
+				for (const [k, v] of request.headers.entries()) {
+					headers[k.toLowerCase()] = v;
+				}
+				let body: string | undefined;
+				if (method !== 'GET' && method !== 'HEAD') {
+					const raw = await request.text();
+					if (raw.length > 0) {
+						body = raw.slice(0, MAX_REQUEST_BODY_CHARS);
+					}
+				}
 				try {
-					const page = await town.get(url);
-					if (!page) throw unreachable();
-					return httpResponse(page.status, page.body, town.now(), {
-						'content-type': page.contentType,
-					});
+					const result = await town.handle({ method, url, headers, body });
+					if (!result) throw unreachable();
+					return httpResponse(
+						result.status,
+						method === 'HEAD' ? '' : result.body,
+						town.now(),
+						{
+							...result.headers,
+							'content-type': result.contentType,
+						},
+					);
 				} catch (error) {
 					if (isGuestClosedError(error)) throw error;
+					log.error(
+						{ err: error, method, url: sanitizeLogUrl(url.href) },
+						'Gateway request failed',
+					);
 					return httpResponse(503, 'Service Unavailable', town.now());
 				}
 			},

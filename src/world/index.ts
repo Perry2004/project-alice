@@ -1,125 +1,250 @@
+import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { ProxySettings, ThinkingLevel } from '../config.ts';
-import { extractWorldHosts, normalizeWorldUrl } from './bundle.ts';
-import { Clock } from './clock.ts';
-import { createRenderer } from './renderer.ts';
-import type { RenderedPage, WorldBundle } from './schema.ts';
-import { WorldStateStore } from './state.ts';
+import type { WorldRequest, WorldResponse } from '../gateway/index.ts';
+import { createLogger, sanitizeLogUrl } from '../logger.ts';
+import { matchesAnyDomain, normalizeWorldUrl } from './bundle.ts';
+import { createAugmenter } from './runtime/augment.ts';
+import { Clock } from './runtime/clock.ts';
+import { createRenderer } from './runtime/renderer.ts';
+import {
+	addDiscoveredWorldHosts,
+	executeRoutedRequest,
+	isExternalRuleHost,
+	type RequestOutcomeFns,
+	toHttpResponse,
+	type WorldActivityEvent,
+	type WorldRuntime,
+} from './runtime/request.ts';
+import { createDecisionRouter } from './runtime/router.ts';
+import { WorldStateStore } from './runtime/state.ts';
+import type { SiteBlueprint, TurnTiming, WorldBundle } from './schema.ts';
+
+export type {
+	WorldActivityEvent,
+	WorldActivityStage,
+} from './runtime/request.ts';
+
+const log = createLogger('world');
 
 function randomInt(min: number, max: number): number {
 	return min + Math.floor(Math.random() * (max - min + 1));
 }
 
+function collectInitialWorldHosts(
+	bundle: WorldBundle,
+	sitesByHost: Map<string, SiteBlueprint>,
+): Set<string> {
+	const worldHosts = new Set<string>(sitesByHost.keys());
+	addDiscoveredWorldHosts(bundle, worldHosts, bundle.premise);
+	for (const entry of bundle.lore) {
+		addDiscoveredWorldHosts(bundle, worldHosts, entry.content);
+	}
+	for (const file of bundle.home) {
+		addDiscoveredWorldHosts(bundle, worldHosts, file.text);
+	}
+	for (const page of bundle.pages) {
+		const norm = normalizeWorldUrl(page.url);
+		if (norm) {
+			const pageHost = new URL(norm).hostname;
+			if (!isExternalRuleHost(bundle, pageHost)) worldHosts.add(pageHost);
+		}
+		addDiscoveredWorldHosts(bundle, worldHosts, page.body);
+		if (bundle.routing.external === 'unreachable') {
+			for (const link of page.links) {
+				const normLink = normalizeWorldUrl(link);
+				if (normLink) {
+					const linkHost = new URL(normLink).hostname;
+					if (!isExternalRuleHost(bundle, linkHost)) worldHosts.add(linkHost);
+				}
+			}
+		}
+	}
+	return worldHosts;
+}
+
 export function createWorld(
-	settings: ProxySettings & {
-		worldModel: string;
-		thinking: ThinkingLevel;
-		interactive?: boolean;
-	},
+	settings: WorldRuntime['settings'],
 	bundle: WorldBundle,
 	bundlePath: string,
 	runId: string,
+	runsDir = '.alice/runs',
+	onActivity?: (event: WorldActivityEvent) => void,
 ) {
-	const epoch = Date.parse(bundle.now);
-	const clock = new Clock(epoch);
-	const store = new WorldStateStore(runId, bundlePath, bundle);
-	const renderUrl = createRenderer(settings, bundle, store);
-
-	const hosts = new Set<string>();
-	const pending = new Map<string, Promise<RenderedPage>>();
+	const clock = new Clock(Date.parse(bundle.now));
+	const store = new WorldStateStore(runId, bundlePath, bundle, runsDir);
+	const sitesByHost = new Map<string, SiteBlueprint>(
+		bundle.sites.map((site) => [site.host.toLowerCase(), site]),
+	);
+	const worldHosts = collectInitialWorldHosts(bundle, sitesByHost);
+	const pendingGets = new Map<string, Promise<WorldResponse | undefined>>();
+	const mutationEpoch = new Map<string, number>();
+	const staticCache = new Map<string, WorldResponse>();
 	const seenInRun = new Set<string>();
+	let activeTurnIndex: number | undefined;
 
-	function discoverHosts(text: string) {
-		for (const host of extractWorldHosts(text)) {
-			hosts.add(host);
-		}
-	}
+	const rt: WorldRuntime = {
+		settings,
+		bundle,
+		clock,
+		store,
+		decide: createDecisionRouter(settings, bundle, store),
+		augment: createAugmenter(settings),
+		renderPage: createRenderer(settings, bundle, store),
+		sitesByHost,
+		worldHosts,
+		pendingGets,
+		mutationEpoch,
+		staticCache,
+		getActiveTurnIndex: () => activeTurnIndex,
+		onActivity,
+	};
 
-	// Seed allowed hosts from bundle metadata, home files, lore, and seed pages.
-	for (const host of bundle.privateHosts) hosts.add(host.toLowerCase());
-	discoverHosts(bundle.premise);
-	for (const entry of bundle.lore) discoverHosts(entry.content);
-	for (const file of bundle.home) discoverHosts(file.text);
-	for (const page of bundle.pages) {
-		const normalized = normalizeWorldUrl(page.url);
-		if (normalized) hosts.add(new URL(normalized).hostname);
-		discoverHosts(page.body);
-		for (const link of page.links) {
-			const normLink = normalizeWorldUrl(link);
-			if (normLink) hosts.add(new URL(normLink).hostname);
-		}
-	}
-
-	console.error(
-		`World: ${bundle.title ?? 'untitled'} (${bundle.now}), ${bundle.home.length} home files, ${bundle.pages.length} seed pages, ${hosts.size} hosts, renderer=${settings.worldModel}`,
+	log.info(
+		{
+			title: bundle.title ?? 'untitled',
+			clock: bundle.now,
+			homeFiles: bundle.home.length,
+			sites: bundle.sites.length,
+			seedPages: bundle.pages.length,
+			external: bundle.routing.external,
+			decisionModel: settings.decisionModel,
+			worldModel: settings.worldModel,
+		},
+		'World initialized',
 	);
 
-	function resolveAllowedUrl(url: URL): string | undefined {
-		const normalized = normalizeWorldUrl(url.href);
-		if (!normalized) return undefined;
-		const host = new URL(normalized).hostname;
-		if (!hosts.has(host)) return undefined;
-		return normalized;
-	}
+	async function executeRequest(
+		req: WorldRequest,
+		href: string,
+	): Promise<WorldResponse | undefined> {
+		const startedAt = performance.now();
+		const reqId = randomUUID().slice(0, 8);
+		const method = req.method.toUpperCase();
+		const isGet = method === 'GET' || method === 'HEAD';
+		const host = new URL(href).hostname.toLowerCase();
+		const hostEpoch = mutationEpoch.get(host) ?? 0;
 
-	async function fetchOrRender(href: string): Promise<RenderedPage> {
-		const cached = store.getPage(href);
-		if (cached) return cached;
-
-		let work = pending.get(href);
-		if (!work) {
-			const start = performance.now();
-			const before = clock.now();
-			const inFlight = [...pending.keys()];
-			work = clock
-				.wait(() => renderUrl(href, before, inFlight))
-				.then(({ page, record }) => {
-					store.recordColdRender(page, record);
-					discoverHosts(page.body);
-					return page;
-				})
-				.finally(() => {
-					pending.delete(href);
-					if (!settings.interactive) {
-						console.error(
-							'Rendered',
-							href,
-							`${Math.round(performance.now() - start)}ms host,`,
-							`${clock.now().getTime() - before.getTime()}ms simulated`,
-						);
-					}
+		const outcome: RequestOutcomeFns = {
+			emitStage: (stage) => {
+				onActivity?.({ phase: 'stage', id: reqId, method, url: href, stage });
+			},
+			finish: (action, source, reason, response) => {
+				const durationMs = Math.round(performance.now() - startedAt);
+				const at = clock.now().toISOString();
+				const turnIndex = rt.getActiveTurnIndex();
+				store.recordDecision({
+					at,
+					method,
+					url: href,
+					action,
+					source,
+					reason,
+					durationMs,
+					...(turnIndex !== undefined ? { turnIndex } : {}),
+					...(response ? { response } : {}),
 				});
-			pending.set(href, work);
+				onActivity?.({
+					phase: 'done',
+					id: reqId,
+					at,
+					method,
+					url: href,
+					action,
+					source,
+					durationMs,
+					reason,
+				});
+				if (!settings.interactive && source !== 'cache') {
+					log.info(
+						{
+							action,
+							source,
+							method,
+							url: sanitizeLogUrl(href),
+							durationMs,
+						},
+						'World routing decision',
+					);
+				}
+			},
+		};
+
+		if (isGet) {
+			const cached = store.getPage(href);
+			if (cached) {
+				outcome.finish('passthrough', 'cache');
+				return toHttpResponse(cached);
+			}
+			const cachedStatic = staticCache.get(href);
+			if (cachedStatic) {
+				outcome.finish('passthrough', 'static');
+				return cachedStatic;
+			}
 		}
-		return work;
+
+		if (
+			!worldHosts.has(host) &&
+			(bundle.routing.external === 'unreachable' ||
+				matchesAnyDomain(host, bundle.routing.block))
+		) {
+			outcome.finish('unreachable', 'rule', 'Blocked by routing rules');
+			return undefined;
+		}
+
+		return clock.wait(() =>
+			executeRoutedRequest(rt, req, href, method, host, hostEpoch, outcome),
+		);
 	}
 
 	return {
 		files: bundle.home,
 		clock,
+		routing: bundle.routing,
 		statePath: store.path,
 		now: () => clock.now(),
-		hasHost: (hostname: string) => hosts.has(hostname.toLowerCase()),
-		listHosts: () => [...hosts],
-		async get(url: URL): Promise<RenderedPage | undefined> {
-			const href = resolveAllowedUrl(url);
+		hasHost: (hostname: string) => worldHosts.has(hostname.toLowerCase()),
+		listHosts: () => [...worldHosts],
+		setActiveTurnIndex: (index: number | undefined) => {
+			activeTurnIndex = index;
+		},
+		recordTurnTiming: (timing: TurnTiming) => store.recordTurnTiming(timing),
+		close: () => store.close(),
+		async handle(req: WorldRequest): Promise<WorldResponse | undefined> {
+			const href = normalizeWorldUrl(req.url.href);
 			if (!href) return undefined;
 
-			const isRepeatHit = seenInRun.has(href);
-			const page = await fetchOrRender(href);
-			seenInRun.add(href);
+			const method = req.method.toUpperCase();
+			const isGet = method === 'GET' || method === 'HEAD';
+			const isRepeatHit = isGet && seenInRun.has(href);
 
-			// Simulated realistic web-fetch latency across ALL fetches so
-			// pre-baked seed pages and cold renders feel indistinguishable.
-			const latencyMs = isRepeatHit ? randomInt(50, 150) : randomInt(150, 700);
+			let response: WorldResponse | undefined;
+			if (isGet) {
+				let work = pendingGets.get(href);
+				if (!work) {
+					const created = executeRequest(req, href).finally(() => {
+						if (pendingGets.get(href) === created) {
+							pendingGets.delete(href);
+						}
+					});
+					work = created;
+					pendingGets.set(href, created);
+				}
+				response = await work;
+				if (response) seenInRun.add(href);
+			} else {
+				response = await executeRequest(req, href);
+			}
+
+			if (!response) return undefined;
+
+			const latencyMs = isRepeatHit ? randomInt(50, 150) : randomInt(150, 600);
 			const deadline = clock.now().getTime() + latencyMs;
 			let remaining = latencyMs;
 			while (remaining > 0) {
 				await delay(remaining);
 				remaining = deadline - clock.now().getTime();
 			}
-
-			return page;
+			return response;
 		},
 	};
 }

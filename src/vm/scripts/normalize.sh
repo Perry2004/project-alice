@@ -19,7 +19,7 @@ if [ -n "${WORLD_CA_CERT:-}" ] && [ -f /etc/ssl/certs/ca-certificates.crt ]; the
 	printf '\n%s\n' "$WORLD_CA_CERT" >> /etc/ssl/certs/ca-certificates.crt
 fi
 
-# Configure DNS, hostname, hosts, baseline syslog, and alice's shell profile.
+# Configure DNS, hostname, hosts, baseline syslog, and user shell profile.
 cat > /etc/resolv.conf
 chmod 644 /etc/resolv.conf
 printf '%s\n' "$GUEST_HOSTNAME" > /etc/hostname
@@ -28,9 +28,12 @@ printf '%s' "$HOSTS_CONTENT" > /etc/hosts
 chmod 644 /etc/hosts
 printf '%s' "$MESSAGES_LOG" > /var/log/messages
 chmod 644 /var/log/messages
-printf '%s' "$BASHRC_CONTENT" > /home/alice/.bashrc
-chown alice:alice /home/alice/.bashrc
-chmod 644 /home/alice/.bashrc
+if ! id -u "$GUEST_USERNAME" >/dev/null 2>&1; then
+	adduser -D -s /bin/bash "$GUEST_USERNAME"
+fi
+printf '%s' "$BASHRC_CONTENT" > "/home/$GUEST_USERNAME/.bashrc"
+chown "$GUEST_USERNAME:$GUEST_USERNAME" "/home/$GUEST_USERNAME/.bashrc"
+chmod 644 "/home/$GUEST_USERNAME/.bashrc"
 
 # Hide host control channels and root PIDs from non-root inspection,
 # and allow unprivileged ICMP echo (filtered on the host gateway).
@@ -61,7 +64,7 @@ for d in / /bin /lib /lost+found /media /mnt /sbin /srv /usr /init \
 	/usr/local/share/ca-certificates; do
 	if [ -e "$d" ] || [ -L "$d" ]; then touch -h -d "$OS_ERA" "$d" 2>/dev/null || true; fi
 done
-for d in /opt /opt/pi /usr/bin/pi /usr/bin/fd /usr/bin/rg /var /home /home/alice/.bashrc; do
+for d in /opt /opt/pi /usr/bin/pi /usr/bin/fd /usr/bin/rg /var /home "/home/$GUEST_USERNAME/.bashrc"; do
 	if [ -e "$d" ] || [ -L "$d" ]; then touch -h -d "$PKG_ERA" "$d" 2>/dev/null || true; fi
 done
 for d in /etc /etc/hostname /etc/hosts /etc/passwd /etc/group /etc/shadow /etc/resolv.conf /root; do

@@ -30,7 +30,11 @@ export const guestEras = (clockSeconds: number) => ({
 
 export type GuestEras = ReturnType<typeof guestEras>;
 
-function buildSystemLogs(hostname: string, nowSeconds: number): string {
+function buildSystemLogs(
+	hostname: string,
+	username: string,
+	nowSeconds: number,
+): string {
 	const bootAt = nowSeconds - 8 * 86400 - 14320;
 	const dhclientAt = nowSeconds - 2 * 86400 - 3115;
 	const recentAt = nowSeconds - 1842;
@@ -48,7 +52,7 @@ function buildSystemLogs(hostname: string, nowSeconds: number): string {
 			dhclientAt + 1,
 			`daemon.info udhcpc: lease of 192.168.127.3 obtained from ${GATEWAY_LAN_IP}, lease time 86400`,
 		),
-		line(recentAt, 'auth.info login[412]: session opened for user alice'),
+		line(recentAt, `auth.info login[412]: session opened for user ${username}`),
 		'',
 	].join('\n');
 }
@@ -57,12 +61,14 @@ export async function normalizeGuest(
 	vm: VM,
 	{
 		hostname,
+		username,
 		clockSeconds,
 		eras,
 		nameservers,
 		caCertPem,
 	}: {
 		hostname: string;
+		username: string;
 		clockSeconds: number;
 		eras: GuestEras;
 		nameservers: readonly string[];
@@ -77,13 +83,14 @@ export async function normalizeGuest(
 		stdin: `${nameservers.map((ns) => `nameserver ${ns}`).join('\n')}\n`,
 		env: {
 			GUEST_HOSTNAME: hostname,
+			GUEST_USERNAME: username,
 			HOSTS_CONTENT: [
 				'127.0.0.1\tlocalhost localhost.localdomain',
 				`127.0.1.1\t${hostname}`,
 				'::1\t\tlocalhost localhost.localdomain',
 				'',
 			].join('\n'),
-			MESSAGES_LOG: buildSystemLogs(hostname, clockSeconds),
+			MESSAGES_LOG: buildSystemLogs(hostname, username, clockSeconds),
 			BASHRC_CONTENT,
 			WORLD_CA_CERT: caCertPem ?? '',
 			OS_ERA: formatTouchDate(eras.osInstallSeconds * 1000),

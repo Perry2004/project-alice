@@ -1,0 +1,119 @@
+import { Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import { z } from 'zod';
+import { THINKING_LEVELS } from '../../config.ts';
+import {
+	abortRunTurn,
+	endActiveRun,
+	getActiveRunState,
+	keepAliveRun,
+	sendRunMessage,
+	startRunJob,
+	subscribeRun,
+} from '../jobs/index.ts';
+import { streamJobEvents } from '../sse.ts';
+import { REPO_ROOT, validId } from '../store/fs.ts';
+import {
+	deleteRunFiles,
+	listRunIds,
+	readRunDetail,
+	summarizeRun,
+} from '../store/runs.ts';
+
+const StartRunSchema = z.object({
+	world: z.string().min(1),
+	prompt: z.string().trim().optional(),
+	model: z.string().optional(),
+	worldModel: z.string().optional(),
+	decisionModel: z.string().optional(),
+	thinking: z.enum(THINKING_LEVELS).optional(),
+});
+
+const SendMessageSchema = z.object({
+	message: z.string().trim().min(1),
+});
+
+function requireRunId(raw: string): string {
+	if (!validId(raw)) {
+		throw new HTTPException(400, { message: 'Invalid run id' });
+	}
+	return raw;
+}
+
+export function createRunRoutes() {
+	const app = new Hono();
+
+	app.get('/', (c) => {
+		const active = getActiveRunState();
+		const ids = listRunIds(active);
+		return c.json({
+			runs: ids.map((id) => summarizeRun(id, active)),
+			activeRun: active,
+		});
+	});
+
+	app.post('/', async (c) => {
+		const body = StartRunSchema.parse(await c.req.json());
+		const state = startRunJob(body, REPO_ROOT);
+		return c.json({ run: state }, 201);
+	});
+
+	app.get('/:id', (c) => {
+		const runId = requireRunId(c.req.param('id'));
+		const detail = readRunDetail(runId, getActiveRunState());
+		if (!detail) return c.json({ error: 'Run not found' }, 404);
+		return c.json(detail);
+	});
+
+	app.get('/:id/stream', (c) => {
+		const runId = requireRunId(c.req.param('id'));
+		return streamJobEvents(
+			c,
+			(listener) => subscribeRun(runId, listener),
+			'ended',
+			{ type: 'ended', reason: 'Not active' },
+		);
+	});
+
+	app.post('/:id/messages', async (c) => {
+		const runId = requireRunId(c.req.param('id'));
+		const body = SendMessageSchema.parse(await c.req.json());
+		const state = sendRunMessage(runId, body.message);
+		return c.json({ run: state });
+	});
+
+	app.post('/:id/keepalive', (c) => {
+		const runId = requireRunId(c.req.param('id'));
+		const state = keepAliveRun(runId);
+		return c.json({ run: state });
+	});
+
+	app.post('/:id/abort', (c) => {
+		const runId = requireRunId(c.req.param('id'));
+		abortRunTurn(runId);
+		return c.json({ ok: true });
+	});
+
+	app.post('/:id/end', async (c) => {
+		const runId = requireRunId(c.req.param('id'));
+		await endActiveRun(runId, 'Ended by user');
+		return c.json({ ok: true });
+	});
+
+	app.delete('/:id', (c) => {
+		const runId = requireRunId(c.req.param('id'));
+		const active = getActiveRunState();
+		if (active?.runId === runId && active.status !== 'ended') {
+			return c.json(
+				{ error: 'Cannot delete an active run. End the session first.' },
+				409,
+			);
+		}
+		if (!deleteRunFiles(runId)) {
+			return c.json({ error: 'Run not found' }, 404);
+		}
+		return c.json({ ok: true });
+	});
+
+	return app;
+}

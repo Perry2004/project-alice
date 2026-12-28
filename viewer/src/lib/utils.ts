@@ -14,19 +14,56 @@ export function formatNumber(n: number | null | undefined): string {
 	return n.toLocaleString('en-US');
 }
 
+function pad2(n: number): string {
+	return String(n).padStart(2, '0');
+}
+
 export function formatIsoShort(iso: string | null | undefined): string {
 	if (!iso) return '—';
 	const d = new Date(iso);
 	if (Number.isNaN(d.getTime())) return iso;
-	return d
-		.toISOString()
-		.replace('T', ' ')
-		.replace(/\.\d{3}Z$/, ' UTC');
+	return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
 }
 
 export function formatTimeOnly(iso: string | null | undefined): string {
 	if (!iso) return '';
 	const d = new Date(iso);
 	if (Number.isNaN(d.getTime())) return iso;
-	return d.toISOString().slice(11, 19);
+	return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
+
+export function formatPremise(text: string): string {
+	return text
+		.trim()
+		.split(/\n{2,}/)
+		.map((paragraph) => paragraph.replace(/\s*\n\s*/g, ' ').trim())
+		.filter(Boolean)
+		.join('\n\n');
+}
+
+export function formatErrorMessage(raw?: string | null): string {
+	const trimmed = raw?.trim();
+	if (!trimmed) return 'Assistant request failed.';
+	const jsonStart = trimmed.indexOf('{');
+	if (jsonStart >= 0 && trimmed.endsWith('}')) {
+		try {
+			const parsed = JSON.parse(trimmed.slice(jsonStart)) as {
+				message?: unknown;
+				error?: { message?: unknown };
+			};
+			const extracted =
+				typeof parsed.error?.message === 'string'
+					? parsed.error.message
+					: typeof parsed.message === 'string'
+						? parsed.message
+						: null;
+			if (extracted) {
+				const prefix = trimmed.slice(0, jsonStart).trim();
+				return prefix ? `${prefix} ${extracted}` : extracted;
+			}
+		} catch {
+			// keep original message
+		}
+	}
+	return trimmed;
 }

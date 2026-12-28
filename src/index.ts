@@ -2,62 +2,88 @@ import { randomUUID } from 'node:crypto';
 import { setDefaultResultOrder } from 'node:dns';
 import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import { runAgent } from './agent.ts';
-import { parseCli } from './config.ts';
-import { createWorldDns } from './gateway/dns.ts';
-import { gateway } from './gateway/index.ts';
-import { proxy } from './gateway/inference.ts';
-import { createWorldTls } from './gateway/tls.ts';
-import { boot } from './vm/index.ts';
-import { guestEras, normalizeGuest } from './vm/normalize.ts';
+import {
+	DEFAULT_HOSTNAME,
+	DEFAULT_INFERENCE_URL,
+	DEFAULT_MODEL_ALIAS,
+	parseCli,
+} from './config.ts';
+import { bootWorldSession } from './vm/session.ts';
 import { checkBundleStaleness, loadBundle } from './world/bundle.ts';
-import { runEnrich } from './world/enrich.ts';
-import { createWorld } from './world/index.ts';
+import { runEnchant } from './world/enchant/index.ts';
 
 // Avoid Happy Eyeballs falling back to blackholed IPv6 when IPv4 connect takes >250ms.
 setDefaultResultOrder('ipv4first');
 setDefaultAutoSelectFamilyAttemptTimeout(5_000);
+// Silence false-positive AI SDK warnings on OpenAI-compatible proxy model IDs.
+(globalThis as { AI_SDK_LOG_WARNINGS?: boolean }).AI_SDK_LOG_WARNINGS = false;
 
 const cli = parseCli();
 
-if (cli.mode === 'enrich') {
-	await runEnrich(cli);
+if (cli.mode === 'enchant') {
+	await runEnchant(cli);
 } else {
 	const bundle = loadBundle(cli.bundlePath);
 	checkBundleStaleness(bundle, cli.worldPath);
 
-	const runId = `${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}`;
-	const scene = createWorld(cli, bundle, cli.bundlePath, runId);
-	console.log('World state:', scene.statePath);
-
-	const { clock } = scene;
-	const eras = guestEras(clock.seconds);
-	const worldTls = await createWorldTls(clock.seconds * 1000);
-	const worldDns = createWorldDns(scene, cli.inferenceUrl, worldTls);
-	const inferenceHandler = proxy({
+	const runConfig = {
 		...cli,
-		now: () => scene.now(),
-		modelCreated: eras.pkgUpdateSeconds,
+		username: bundle.vm?.username ?? cli.username,
+		hostname:
+			cli.hostname === DEFAULT_HOSTNAME && bundle.vm?.hostname
+				? bundle.vm.hostname
+				: cli.hostname,
+		inferenceUrl:
+			cli.inferenceUrl === DEFAULT_INFERENCE_URL && bundle.vm?.inferenceUrl
+				? bundle.vm.inferenceUrl
+				: cli.inferenceUrl,
+		modelAlias:
+			cli.modelAlias === DEFAULT_MODEL_ALIAS && bundle.vm?.modelAlias
+				? bundle.vm.modelAlias
+				: cli.modelAlias,
+	};
+
+	const runId = `${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}`;
+	let cancelled = false;
+	let closeSession: (() => Promise<void>) | undefined;
+	let closePromise: Promise<void> | undefined;
+	const closeOnce = () => {
+		if (!closePromise) {
+			closePromise = (closeSession?.() ?? Promise.resolve()).catch(() => {});
+		}
+		return closePromise;
+	};
+	const bootPromise = bootWorldSession({
+		config: runConfig,
+		bundle,
+		bundlePath: runConfig.bundlePath,
+		runId,
+		isCancelled: () => cancelled,
+		onVmCreated: (close) => {
+			closeSession = close;
+		},
 	});
-	const { vm, monitor, close } = await boot(
-		gateway(scene, {
-			url: cli.inferenceUrl,
-			ip: worldDns.inferenceIp,
-			handler: inferenceHandler,
-		}),
-		clock.seconds,
-	);
+	const onSigint = () => {
+		cancelled = true;
+		void (async () => {
+			if (!closeSession) {
+				await bootPromise.catch(() => {});
+			}
+			await closeOnce();
+			process.exit(130);
+		})();
+	};
+	process.once('SIGINT', onSigint);
+
 	try {
-		worldDns.attach(vm);
-		await normalizeGuest(vm, {
-			hostname: cli.hostname,
-			clockSeconds: clock.seconds,
-			eras,
-			nameservers: worldDns.nameservers,
-			caCertPem: worldTls.caCertPem,
-		});
-		clock.start(monitor);
-		await runAgent(vm, cli, scene.files, runId, () => monitor.isPaused());
+		const session = await bootPromise;
+		if (!session) process.exit(cancelled ? 130 : 1);
+		closeSession = session.close;
+
+		console.log('World state:', session.scene.statePath);
+		await runAgent(session.vm, runConfig, session.scene.files, runId);
 	} finally {
-		await close();
+		process.off('SIGINT', onSigint);
+		await closeOnce();
 	}
 }

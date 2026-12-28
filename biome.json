@@ -7,10 +7,55 @@
 	},
 	"linter": {
 		"rules": {
-			"suspicious": { "noExplicitAny": "error" },
-			"style": { "noNonNullAssertion": "error", "useImportType": "error" }
+			"suspicious": {
+				"noExplicitAny": "error",
+				"noImportCycles": "error"
+			},
+			"style": {
+				"noNonNullAssertion": "error",
+				"useImportType": "error",
+				"noExcessiveLinesPerFile": {
+					"level": "error",
+					"options": { "maxLines": 500, "skipBlankLines": true }
+				}
+			},
+			"complexity": {
+				"useLiteralKeys": "off",
+				"noExcessiveLinesPerFunction": {
+					"level": "error",
+					"options": { "maxLines": 150, "skipBlankLines": true }
+				}
+			},
+			"nursery": {
+				"noFloatingPromises": "error",
+				"noMisusedPromises": "error"
+			}
 		}
 	},
+	"overrides": [
+		{
+			"includes": ["viewer/src/**/*.tsx"],
+			"linter": {
+				"rules": {
+					"complexity": {
+						"noExcessiveLinesPerFunction": {
+							"level": "error",
+							"options": { "maxLines": 250, "skipBlankLines": true }
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["viewer/src/components/ui/**"],
+			"linter": {
+				"rules": {
+					"style": { "noExcessiveLinesPerFile": "off" },
+					"complexity": { "noExcessiveLinesPerFunction": "off" }
+				}
+			}
+		}
+	],
 	"css": {
 		"parser": {
 			"tailwindDirectives": true

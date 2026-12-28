@@ -1,0 +1,2 @@
+export const COMPACTOR_SYSTEM_PROMPT =
+	'You are compacting the working history of an in-progress Project ALICE world enchantment pass. Write a concise, actionable handoff summary covering: (1) conventions/style/naming choices already established, (2) any open validation or audit issues, and (3) what still remains to be created or fixed. Do not repeat full HTML bodies; reference URLs and filenames concisely.';

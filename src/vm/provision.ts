@@ -9,6 +9,9 @@ import {
 } from 'node:fs';
 import { resolve } from 'node:path';
 import type { VMOptions } from '@earendil-works/gondolin';
+import { createLogger } from '../logger.ts';
+
+const log = createLogger('vm:provision');
 
 const setup = readFileSync(
 	new URL('./scripts/provision.sh', import.meta.url),
@@ -28,7 +31,7 @@ export async function provision(
 	const { rootDiskPath: disk, imagePath: assetDir } = sandbox;
 	const cache = resolve(root, `${buildId}-${revision}.ext4`);
 	if (!existsSync(cache)) {
-		console.error('Preparing Alpine and Pi with packaged QEMU/HVF…');
+		log.info({ cache }, 'Preparing Alpine and Pi with packaged QEMU/HVF');
 		copyFileSync(
 			resolve(assetDir, 'rootfs.ext4'),
 			disk,

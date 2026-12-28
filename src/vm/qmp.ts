@@ -33,14 +33,26 @@ export class Monitor {
 	private since?: number;
 	private failed = false;
 	private closed = false;
+	private pauseListener?: (paused: boolean) => void;
 
 	constructor(
 		private readonly client: QmpClient,
 		private readonly onFailure: () => Promise<void>,
 	) {}
 
+	setPauseListener(listener?: (paused: boolean) => void) {
+		this.pauseListener = listener;
+	}
+
 	elapsed() {
 		return (this.since ?? performance.now()) - this.paused;
+	}
+
+	pausedMs() {
+		return (
+			this.paused +
+			(this.since !== undefined ? performance.now() - this.since : 0)
+		);
 	}
 
 	isPaused() {
@@ -80,6 +92,7 @@ export class Monitor {
 				if (this.closed || this.failed) return;
 				await this.client.execute('stop');
 				this.since = performance.now();
+				this.pauseListener?.(true);
 			});
 		}
 		try {
@@ -94,6 +107,7 @@ export class Monitor {
 					await this.client.execute('cont');
 					this.paused += performance.now() - this.since;
 					this.since = undefined;
+					this.pauseListener?.(false);
 				});
 			}
 		}

@@ -1,0 +1,79 @@
+import { Loader2, Send, Square } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
+import type { ActiveRunState } from '@/lib/types';
+
+const COMPOSER_PLACEHOLDER: Record<ActiveRunState['status'], string> = {
+	booting: 'Booting VM...',
+	running: 'Agent running...',
+	idle: 'Send a prompt... (Enter to send, Shift+Enter for newline)',
+	ended: 'Session ended.',
+	error: 'Session encountered an error.',
+};
+
+export function RunComposer({
+	status,
+	draft,
+	onDraftChange,
+	onSend,
+	onAbort,
+	isSending,
+	isAborting,
+}: {
+	status: ActiveRunState['status'];
+	draft: string;
+	onDraftChange: (value: string) => void;
+	onSend: () => void;
+	onAbort: () => void;
+	isSending: boolean;
+	isAborting: boolean;
+}) {
+	return (
+		<div className="shrink-0 border-t bg-background/95 backdrop-blur px-6 py-3">
+			<div className="max-w-4xl mx-auto flex items-end gap-2">
+				<Textarea
+					value={draft}
+					onChange={(e) => onDraftChange(e.target.value)}
+					onKeyDown={(e) => {
+						if (
+							e.key === 'Enter' &&
+							!e.shiftKey &&
+							!e.nativeEvent.isComposing
+						) {
+							e.preventDefault();
+							onSend();
+						}
+					}}
+					disabled={status !== 'idle' || isSending}
+					placeholder={COMPOSER_PLACEHOLDER[status]}
+					rows={2}
+					className="min-h-11 max-h-36 resize-none"
+				/>
+				{status === 'running' ? (
+					<Button
+						variant="destructive"
+						disabled={isAborting}
+						onClick={onAbort}
+						className="shrink-0"
+					>
+						<Square className="size-3.5" />
+						Stop
+					</Button>
+				) : (
+					<Button
+						disabled={status !== 'idle' || !draft.trim() || isSending}
+						onClick={onSend}
+						className="shrink-0"
+					>
+						{isSending ? (
+							<Loader2 className="size-4 animate-spin" />
+						) : (
+							<Send className="size-4" />
+						)}
+						Send
+					</Button>
+				)}
+			</div>
+		</div>
+	);
+}

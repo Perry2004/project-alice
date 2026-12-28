@@ -11,6 +11,7 @@ import {
 export const DEFAULT_MODEL_ALIAS = 'local-instruct';
 export const DEFAULT_INFERENCE_URL = 'http://llm.home.arpa:8080/v1';
 export const DEFAULT_HOSTNAME = 'workstation';
+export const DEFAULT_USERNAME = 'alice';
 
 export const THINKING_LEVELS = [
 	'off',
@@ -31,28 +32,32 @@ export interface ProxySettings {
 }
 
 export interface StartConfig extends ProxySettings {
-	mode: 'start';
+	mode: 'prompt';
 	model: string;
 	modelAlias: string;
 	inferenceUrl: string;
 	hostname: string;
+	username: string;
 	worldModel: string;
+	decisionModel: string;
+	decisionUrl?: string;
+	decisionApiKey?: string;
 	thinking: ThinkingLevel;
 	bundlePath: string;
 	worldPath: string;
-	interactive: boolean;
-	prompt?: string;
+	prompt: string;
 }
 
-export interface EnrichConfig extends ProxySettings {
-	mode: 'enrich';
-	enrichModel: string;
+export interface EnchantConfig extends ProxySettings {
+	mode: 'enchant';
+	enchantModel: string;
 	thinking: ThinkingLevel;
 	worldPath: string;
 	outPath: string;
+	force: boolean;
 }
 
-export type CliConfig = StartConfig | EnrichConfig;
+export type CliConfig = StartConfig | EnchantConfig;
 
 const ModelIdSchema = z
 	.string()
@@ -95,26 +100,50 @@ function parsePlainUrl(
 	return url;
 }
 
-function readProxySettings(): ProxySettings {
-	const { ALICE_BASE_URL, ALICE_API_KEY } = process.env;
-	const baseUrl = ALICE_BASE_URL?.trim().replace(/\/$/, '');
+function readProxySettings(rawBaseUrl: string | undefined): ProxySettings {
+	const baseUrl = rawBaseUrl?.trim().replace(/\/$/, '');
+	const { ALICE_API_KEY } = process.env;
 	const key = ALICE_API_KEY?.trim();
 	if (!baseUrl) {
 		throw Error(
-			'Set ALICE_BASE_URL to an HTTPS OpenAI Responses API base URL.',
+			'Set --base-url or ALICE_BASE_URL to an HTTPS OpenAI Responses API base URL.',
 		);
 	}
 	if (!key) throw Error('Set ALICE_API_KEY to your inference API key.');
 	const endpoint = parsePlainUrl(
 		`${baseUrl}/responses`,
 		'https:',
-		'ALICE_BASE_URL',
+		'--base-url / ALICE_BASE_URL',
 	);
 	return { baseUrl, endpoint, key };
 }
 
 const requireModel = (value: string | undefined, label: string) =>
 	check(ModelIdSchema, value, `Set ${label} to a valid model ID.`);
+
+const envOption = (
+	flags: string,
+	description: string,
+	envName: string,
+	defaultValue?: string,
+) => {
+	const opt = new Option(flags, description).env(envName);
+	return defaultValue === undefined ? opt : opt.default(defaultValue);
+};
+
+const baseUrlOption = () =>
+	envOption(
+		'--base-url <url>',
+		'HTTPS OpenAI Responses API base URL',
+		'ALICE_BASE_URL',
+	);
+
+const worldModelOption = () =>
+	envOption(
+		'--world-model <id>',
+		'World renderer model ID',
+		'ALICE_WORLD_MODEL',
+	);
 
 const thinkingOption = () =>
 	new Option('--thinking <level>', 'Reasoning effort level')
@@ -133,87 +162,161 @@ export function openaiProviderOptions(thinking: ThinkingLevel) {
 	return {
 		openai: {
 			store: false,
-			...(thinking === 'off' ? {} : { reasoningEffort: thinking }),
+			...(thinking === 'off'
+				? {}
+				: {
+						forceReasoning: true,
+						reasoningEffort: thinking,
+						systemMessageMode: 'system' as const,
+					}),
 		},
 	};
 }
 
-export function parseCli(argv = process.argv.slice(2)): CliConfig {
-	if (existsSync('.env')) process.loadEnvFile('.env');
-	let parsed: CliConfig | undefined;
-
-	const program = new Command('alice').exitOverride();
-
+function registerEnchantCommand(
+	program: Command,
+	onParsed: (config: CliConfig) => void,
+) {
 	program
-		.command('enrich')
-		.description('Enrich a world definition into a bundle')
-		.option('--world <name-or-path>', 'World name or YAML path')
+		.command('enchant')
+		.description('Enchant a world definition into a bundle')
+		.addOption(
+			envOption(
+				'--world <name-or-path>',
+				'World name or YAML path',
+				'ALICE_WORLD',
+			),
+		)
 		.option('--out <path>', 'Output bundle path')
+		.addOption(baseUrlOption())
+		.addOption(
+			envOption(
+				'--enchant-model <id>',
+				'World enchantment model ID',
+				'ALICE_ENCHANT_MODEL',
+			),
+		)
 		.addOption(thinkingOption())
+		.option(
+			'-f, --force',
+			'Ignore any saved checkpoint and enchant from scratch',
+			false,
+		)
 		.action(
-			(opts: { world?: string; out?: string; thinking: ThinkingLevel }) => {
-				const proxy = readProxySettings();
-				const { ALICE_ENRICH_MODEL, ALICE_WORLD_MODEL } = process.env;
+			(opts: {
+				world?: string;
+				out?: string;
+				baseUrl?: string;
+				enchantModel?: string;
+				thinking: ThinkingLevel;
+				force: boolean;
+			}) => {
+				const proxy = readProxySettings(opts.baseUrl);
 				const { worldPath, worldName } = resolveWorldLocation(opts.world);
-				parsed = {
+				onParsed({
 					...proxy,
-					mode: 'enrich',
-					enrichModel: requireModel(
-						ALICE_ENRICH_MODEL || ALICE_WORLD_MODEL,
-						'ALICE_ENRICH_MODEL or ALICE_WORLD_MODEL',
+					mode: 'enchant',
+					enchantModel: requireModel(
+						opts.enchantModel,
+						'--enchant-model / ALICE_ENCHANT_MODEL',
 					),
 					thinking: opts.thinking,
 					worldPath,
 					outPath: opts.out ?? defaultBundlePath(worldName),
-				};
+					force: opts.force,
+				});
 			},
 		);
+}
 
+function registerPromptCommand(
+	program: Command,
+	onParsed: (config: CliConfig) => void,
+) {
 	program
-		.command('start', { isDefault: true })
-		.description('Run Alice inside a simulated world VM')
-		.option('--world <name-or-path>', 'World name or YAML path')
-		.option('--bundle <path>', 'Enriched world bundle path')
-		.addOption(thinkingOption())
+		.command('prompt', { isDefault: true })
+		.description('Run a single headless prompt inside a simulated world VM')
 		.addOption(
-			new Option('--model-alias <id>', 'Guest-visible model ID')
-				.env('ALICE_MODEL_ALIAS')
-				.default(DEFAULT_MODEL_ALIAS),
-		)
-		.addOption(
-			new Option('--inference-url <url>', 'Guest-visible inference base URL')
-				.env('ALICE_INFERENCE_URL')
-				.default(DEFAULT_INFERENCE_URL),
-		)
-		.addOption(
-			new Option('--hostname <name>', 'Guest Linux hostname')
-				.env('ALICE_HOSTNAME')
-				.default(DEFAULT_HOSTNAME),
-		)
-		.addOption(
-			new Option('--prompt <text>', 'Prompt for headless run').env(
-				'ALICE_PROMPT',
+			envOption(
+				'--world <name-or-path>',
+				'World name or YAML path',
+				'ALICE_WORLD',
 			),
 		)
+		.addOption(
+			envOption(
+				'--bundle <path>',
+				'Enchanted world bundle path',
+				'ALICE_BUNDLE',
+			),
+		)
+		.addOption(baseUrlOption())
+		.addOption(envOption('--model <id>', 'Guest agent model ID', 'ALICE_MODEL'))
+		.addOption(worldModelOption())
+		.addOption(
+			envOption(
+				'--decision-model <id>',
+				'Fast decision model ID',
+				'ALICE_DECISION_MODEL',
+			),
+		)
+		.addOption(
+			envOption(
+				'--decision-url <url>',
+				'Direct OpenAI Decisions API endpoint (e.g. https://opencode.ai/inference/go/openai/v1/decisions)',
+				'ALICE_DECISION_URL',
+			),
+		)
+		.addOption(thinkingOption())
+		.addOption(
+			envOption(
+				'--model-alias <id>',
+				'Guest-visible model ID',
+				'ALICE_MODEL_ALIAS',
+				DEFAULT_MODEL_ALIAS,
+			),
+		)
+		.addOption(
+			envOption(
+				'--inference-url <url>',
+				'Guest-visible inference base URL',
+				'ALICE_INFERENCE_URL',
+				DEFAULT_INFERENCE_URL,
+			),
+		)
+		.addOption(
+			envOption(
+				'--hostname <name>',
+				'Guest Linux hostname',
+				'ALICE_HOSTNAME',
+				DEFAULT_HOSTNAME,
+			),
+		)
+		.addOption(
+			envOption('--prompt <text>', 'Prompt for headless run', 'ALICE_PROMPT'),
+		)
 		.option('--prompt-file <path>', 'Read prompt from a file')
-		.option('-i, --interactive', 'Run Pi in interactive TUI mode', false)
 		.action(
 			(
 				opts: {
 					world?: string;
 					bundle?: string;
+					baseUrl?: string;
+					model?: string;
+					worldModel?: string;
 					thinking: ThinkingLevel;
 					modelAlias: string;
 					inferenceUrl: string;
 					hostname: string;
+					decisionModel?: string;
+					decisionUrl?: string;
 					prompt?: string;
 					promptFile?: string;
-					interactive: boolean;
 				},
 				cmd: Command,
 			) => {
-				const proxy = readProxySettings();
-				const { ALICE_MODEL, ALICE_WORLD_MODEL } = process.env;
+				const { ALICE_DECISION_API_KEY } = process.env;
+				const proxy = readProxySettings(opts.baseUrl);
 				const { bundlePath, worldPath } = resolveBundleLocation(
 					opts.bundle,
 					opts.world,
@@ -224,22 +327,18 @@ export function parseCli(argv = process.argv.slice(2)): CliConfig {
 						: opts.promptFile
 							? readFileSync(opts.promptFile, 'utf8')
 							: opts.prompt;
-				const prompt = rawPrompt?.trim() || undefined;
-				const isTty = Boolean(process.stdin.isTTY && process.stdout.isTTY);
-				const interactive = opts.interactive || (!prompt && isTty);
-				if (interactive && !isTty) {
-					throw Error('Interactive PTY mode requires a TTY stdin and stdout.');
-				}
-				if (!interactive && !prompt) {
+				const prompt = rawPrompt?.trim();
+				if (!prompt) {
 					throw Error(
-						'Missing prompt. Provide --prompt "...", --prompt-file <path>, set ALICE_PROMPT, or run interactively in a TTY.',
+						'Missing prompt. Provide --prompt "...", --prompt-file <path>, set ALICE_PROMPT, or use "pnpm start" for the web UI.',
 					);
 				}
 
-				parsed = {
+				const model = requireModel(opts.model, '--model / ALICE_MODEL');
+				onParsed({
 					...proxy,
-					mode: 'start',
-					model: requireModel(ALICE_MODEL, 'ALICE_MODEL'),
+					mode: 'prompt',
+					model,
 					modelAlias: requireModel(
 						opts.modelAlias,
 						'--model-alias / ALICE_MODEL_ALIAS',
@@ -247,27 +346,57 @@ export function parseCli(argv = process.argv.slice(2)): CliConfig {
 					inferenceUrl: parsePlainUrl(
 						opts.inferenceUrl.trim() || DEFAULT_INFERENCE_URL,
 						'http:',
-						'inference URL',
+						'--inference-url / ALICE_INFERENCE_URL',
 					).href.replace(/\/$/, ''),
 					hostname: check(
 						HostnameSchema,
 						opts.hostname,
 						`Invalid hostname "${opts.hostname.trim().toLowerCase()}". Expected a lowercase DNS label like "${DEFAULT_HOSTNAME}".`,
 					),
-					worldModel: requireModel(ALICE_WORLD_MODEL, 'ALICE_WORLD_MODEL'),
+					username: DEFAULT_USERNAME,
+					worldModel: requireModel(
+						opts.worldModel,
+						'--world-model / ALICE_WORLD_MODEL',
+					),
+					decisionModel: opts.decisionModel?.trim()
+						? requireModel(
+								opts.decisionModel,
+								'--decision-model / ALICE_DECISION_MODEL',
+							)
+						: model,
+					decisionUrl: opts.decisionUrl?.trim()
+						? parsePlainUrl(
+								opts.decisionUrl.trim(),
+								'https:',
+								'--decision-url / ALICE_DECISION_URL',
+							).href
+						: undefined,
+					decisionApiKey: ALICE_DECISION_API_KEY?.trim() || undefined,
 					thinking: opts.thinking,
 					bundlePath,
 					worldPath,
-					interactive,
 					prompt,
-				};
+				});
 			},
 		);
+}
+
+export function parseCli(argv = process.argv.slice(2)): CliConfig {
+	if (existsSync('.env')) process.loadEnvFile('.env');
+	let parsed: CliConfig | undefined;
+
+	const program = new Command('alice').exitOverride();
+	registerEnchantCommand(program, (config) => {
+		parsed = config;
+	});
+	registerPromptCommand(program, (config) => {
+		parsed = config;
+	});
 
 	const normalizedArgv =
 		argv[0] === '--'
 			? argv.slice(1)
-			: (argv[0] === 'start' || argv[0] === 'enrich') && argv[1] === '--'
+			: (argv[0] === 'prompt' || argv[0] === 'enchant') && argv[1] === '--'
 				? [argv[0], ...argv.slice(2)]
 				: argv;
 	try {

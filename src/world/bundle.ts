@@ -8,6 +8,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, extname, resolve } from 'node:path';
 import YAML from 'yaml';
+import { createLogger } from '../logger.ts';
 import {
 	isAllowedWorldHost,
 	type WorldBundle,
@@ -34,20 +35,59 @@ function isBareName(value: string): boolean {
 	);
 }
 
+const WORLD_SUBDIRS = ['custom', 'examples'] as const;
+
+export function findWorldYamlPath(
+	name: string,
+	worldsDir = 'worlds',
+): string | null {
+	const abs = resolve(worldsDir);
+	for (const sub of WORLD_SUBDIRS) {
+		const candidate = resolve(abs, sub, name, 'world.yaml');
+		if (existsSync(candidate)) return candidate;
+	}
+	const flat = resolve(abs, name, 'world.yaml');
+	if (existsSync(flat)) return flat;
+	return null;
+}
+
+function resolveWorldYamlPath(name: string, worldsDir = 'worlds'): string {
+	return (
+		findWorldYamlPath(name, worldsDir) ??
+		resolve(worldsDir, 'custom', name, 'world.yaml')
+	);
+}
+
 export function listWorlds(worldsDir = 'worlds'): string[] {
 	const abs = resolve(worldsDir);
 	if (!existsSync(abs)) return [];
-	return readdirSync(abs, { withFileTypes: true })
-		.filter(
-			(entry) =>
-				entry.isDirectory() &&
-				existsSync(resolve(abs, entry.name, 'world.yaml')),
-		)
-		.map((entry) => entry.name)
-		.sort();
+	const names = new Set<string>();
+	const scan = (dir: string, skipSubdirs: boolean) => {
+		if (!existsSync(dir)) return;
+		for (const entry of readdirSync(dir, { withFileTypes: true })) {
+			if (!entry.isDirectory()) continue;
+			if (
+				skipSubdirs &&
+				(WORLD_SUBDIRS as readonly string[]).includes(entry.name)
+			) {
+				continue;
+			}
+			if (existsSync(resolve(dir, entry.name, 'world.yaml'))) {
+				names.add(entry.name);
+			}
+		}
+	};
+	for (const sub of WORLD_SUBDIRS) {
+		scan(resolve(abs, sub), false);
+	}
+	scan(abs, true);
+	return [...names].sort();
 }
 
-export function resolveWorldLocation(worldArg?: string): {
+export function resolveWorldLocation(
+	worldArg?: string,
+	worldsDir = 'worlds',
+): {
 	worldPath: string;
 	worldName: string;
 } {
@@ -55,7 +95,7 @@ export function resolveWorldLocation(worldArg?: string): {
 		if (isBareName(worldArg)) {
 			const name = slugifyName(worldArg);
 			return {
-				worldPath: `worlds/${worldArg}/world.yaml`,
+				worldPath: resolveWorldYamlPath(worldArg, worldsDir),
 				worldName: name,
 			};
 		}
@@ -66,10 +106,10 @@ export function resolveWorldLocation(worldArg?: string): {
 		return { worldPath: worldArg, worldName: name };
 	}
 
-	const available = listWorlds();
+	const available = listWorlds(worldsDir);
 	if (available.length === 1 && available[0]) {
 		return {
-			worldPath: `worlds/${available[0]}/world.yaml`,
+			worldPath: resolveWorldYamlPath(available[0], worldsDir),
 			worldName: slugifyName(available[0]),
 		};
 	}
@@ -79,7 +119,7 @@ export function resolveWorldLocation(worldArg?: string): {
 		);
 	}
 	return {
-		worldPath: 'worlds/after-the-purge/world.yaml',
+		worldPath: resolve(worldsDir, 'examples', 'after-the-purge', 'world.yaml'),
 		worldName: 'after-the-purge',
 	};
 }
@@ -113,7 +153,7 @@ export function resolveBundleLocation(
 		}
 		return {
 			bundlePath,
-			worldPath: `worlds/${derivedName}/world.yaml`,
+			worldPath: resolveWorldYamlPath(derivedName),
 			worldName: derivedName,
 		};
 	}
@@ -139,18 +179,45 @@ export function normalizeWorldUrl(raw: string): string | undefined {
 		return undefined;
 	}
 	url.hash = '';
-	url.protocol = 'http:';
+	url.protocol = 'https:';
 	url.hostname = url.hostname.toLowerCase();
-	if (url.href.length > 360) return undefined;
+	if (url.href.length > 500) return undefined;
 	return url.href;
 }
 
-export function rewriteHttpsWorldLinks(text: string): string {
-	return text.replace(
-		/https:\/\/([a-z0-9.-]+)(?=[/?#]|$|[^a-z0-9.:-])/gi,
-		(match, host: string) =>
-			isAllowedWorldHost(host) ? `http://${host.toLowerCase()}` : match,
-	);
+export function matchDomainRule(hostname: string, pattern: string): boolean {
+	const host = hostname.trim().toLowerCase();
+	const rule = pattern.trim().toLowerCase();
+	if (rule.startsWith('*.')) {
+		const suffix = rule.slice(2);
+		return host === suffix || host.endsWith(`.${suffix}`);
+	}
+	return host === rule;
+}
+
+export function matchesAnyDomain(
+	hostname: string,
+	patterns: readonly string[],
+): boolean {
+	return patterns.some((pattern) => matchDomainRule(hostname, pattern));
+}
+
+function escapeHtml(text: string): string {
+	return text
+		.replaceAll('&', '&amp;')
+		.replaceAll('<', '&lt;')
+		.replaceAll('>', '&gt;')
+		.replaceAll('"', '&quot;');
+}
+
+export function applySiteShell(
+	shell: string,
+	{ title, content }: { title?: string; content: string },
+): string {
+	const safeTitle = title ? escapeHtml(title) : '';
+	return shell
+		.replaceAll('{{TITLE}}', safeTitle)
+		.replace('{{CONTENT}}', () => content);
 }
 
 export function extractWorldUrls(text: string): string[] {
@@ -166,61 +233,63 @@ export function extractWorldUrls(text: string): string[] {
 export function extractWorldHosts(text: string): string[] {
 	const hosts = new Set<string>();
 	for (const url of extractWorldUrls(text)) {
-		hosts.add(new URL(url).hostname.toLowerCase());
+		hosts.add(new URL(url).hostname);
 	}
 	return [...hosts];
+}
+
+export function privateHostsOf(bundle: Pick<WorldBundle, 'sites'>): string[] {
+	return bundle.sites
+		.filter((site) => site.private)
+		.map((site) => site.host.toLowerCase());
 }
 
 export function loadWorldSource(worldPath: string): {
 	source: WorldSource;
 	sourceHash: string;
-	raw: string;
 } {
-	const abs = resolve(worldPath);
-	const raw = readFileSync(abs, 'utf8');
+	const resolved = resolve(worldPath);
+	if (!existsSync(resolved)) {
+		throw Error(`World source not found: ${worldPath}`);
+	}
+	const raw = readFileSync(resolved, 'utf8');
 	const parsed = YAML.parse(raw);
 	const source = WorldSourceSchema.parse(parsed);
-	const ids = new Set<string>();
-	for (const entry of source.lore) {
-		if (ids.has(entry.id)) {
-			throw Error(`Duplicate lore id "${entry.id}" in ${worldPath}`);
-		}
-		ids.add(entry.id);
-	}
-	return { source, sourceHash: hashSource(raw), raw };
+	return { source, sourceHash: hashSource(raw) };
 }
 
 export function loadBundle(bundlePath: string): WorldBundle {
-	const abs = resolve(bundlePath);
-	if (!existsSync(abs)) {
+	const resolved = resolve(bundlePath);
+	if (!existsSync(resolved)) {
 		throw Error(
-			`Bundle not found at ${bundlePath}. Run "pnpm enrich" first or pass --bundle <name-or-path>.`,
+			`World bundle not found: ${bundlePath}\nRun: pnpm enchant -- --world <name-or-path>`,
 		);
 	}
-	const raw = readFileSync(abs, 'utf8');
+	const raw = readFileSync(resolved, 'utf8');
 	const parsed = YAML.parse(raw);
 	return WorldBundleSchema.parse(parsed);
 }
 
 export function saveBundle(bundlePath: string, bundle: WorldBundle): void {
-	const abs = resolve(bundlePath);
-	mkdirSync(dirname(abs), { recursive: true, mode: 0o700 });
-	const serialized = YAML.stringify(bundle, { lineWidth: 0 });
-	writeFileSync(abs, serialized, { encoding: 'utf8', mode: 0o600 });
+	const resolved = resolve(bundlePath);
+	mkdirSync(dirname(resolved), { recursive: true, mode: 0o700 });
+	const doc = YAML.stringify(bundle, { lineWidth: 0 });
+	writeFileSync(resolved, doc, { encoding: 'utf8', mode: 0o600 });
 }
+
+const log = createLogger('world:bundle');
 
 export function checkBundleStaleness(
 	bundle: WorldBundle,
 	worldPath: string,
-): boolean {
-	const abs = resolve(worldPath);
-	if (!existsSync(abs)) return false;
-	const currentHash = hashSource(readFileSync(abs, 'utf8'));
-	if (currentHash !== bundle.sourceHash) {
-		console.error(
-			`Warning: ${worldPath} has changed since this bundle was built (bundle hash ${bundle.sourceHash.slice(0, 12)}, current ${currentHash.slice(0, 12)}). Run "pnpm enrich -- --world ${worldPath}" to rebuild.`,
+): void {
+	const resolved = resolve(worldPath);
+	if (!existsSync(resolved)) return;
+	const raw = readFileSync(resolved, 'utf8');
+	if (hashSource(raw) !== bundle.sourceHash) {
+		log.warn(
+			{ worldPath, builtAt: bundle.builtAt },
+			'World source changed since bundle was built; run "pnpm enchant" to rebuild',
 		);
-		return true;
 	}
-	return false;
 }
