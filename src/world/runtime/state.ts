@@ -1,5 +1,6 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { isRegularFile, writeFileAtomic } from '../../runs/layout.ts';
 import { normalizeWorldUrl, privateHostsOf } from '../bundle.ts';
 import type {
 	DecisionRecord,
@@ -9,6 +10,7 @@ import type {
 	TurnTiming,
 	WorldBundle,
 } from '../schema.ts';
+import { RunWorldStateSchema } from '../schema.ts';
 
 export interface PageIndexEntry {
 	url: string;
@@ -31,40 +33,115 @@ export class WorldStateStore {
 		bundlePath: string,
 		bundle: WorldBundle,
 		runsDir = '.alice/runs',
+		options?: { statePath?: string; resume?: boolean; mergeNewSeeds?: boolean },
 	) {
-		this.path = resolve(runsDir, `${runId}.world.json`);
+		this.path = options?.statePath
+			? resolve(options.statePath)
+			: resolve(runsDir, runId, 'world.json');
 		this.privateHosts = new Set(privateHostsOf(bundle));
-		const pages: Record<string, RenderedPage> = {};
 
-		for (const page of bundle.pages) {
-			const url = normalizeWorldUrl(page.url) ?? page.url;
-			const host = new URL(url).hostname.toLowerCase();
-			pages[url] = {
-				url,
-				host,
-				private: this.privateHosts.has(host),
-				status: page.status,
-				contentType: page.contentType,
-				title: page.title,
-				body: page.body,
-				origin: 'seed',
-				summary: page.summary,
-				facts: [...page.facts],
-				links: [...page.links],
-			};
+		const restored = options?.resume ? this.loadExistingOrThrow(runId) : null;
+		const pages: Record<string, RenderedPage> = restored
+			? { ...restored.pages }
+			: {};
+		const evictedUrls = new Set<string>(
+			restored ? restored.events.flatMap((ev) => ev.evictedUrls) : [],
+		);
+
+		if (!restored || options?.mergeNewSeeds) {
+			for (const page of bundle.pages) {
+				const url = normalizeWorldUrl(page.url) ?? page.url;
+				if (pages[url] || evictedUrls.has(url)) continue;
+				const host = new URL(url).hostname.toLowerCase();
+				pages[url] = {
+					url,
+					host,
+					private: this.privateHosts.has(host),
+					status: page.status,
+					contentType: page.contentType,
+					title: page.title,
+					body: page.body,
+					origin: 'seed',
+					summary: page.summary,
+					facts: [...page.facts],
+					links: [...page.links],
+				};
+			}
 		}
 
-		this.state = {
-			version: 2,
-			runId,
-			bundlePath,
-			sourceHash: bundle.sourceHash,
-			coldRenders: 0,
-			pages,
-			events: [],
-			decisions: [],
-		};
+		this.state = restored
+			? {
+					...restored,
+					bundlePath,
+					sourceHash: bundle.sourceHash,
+					pages,
+				}
+			: {
+					version: 2,
+					runId,
+					bundlePath,
+					sourceHash: bundle.sourceHash,
+					coldRenders: 0,
+					pages,
+					events: [],
+					decisions: [],
+				};
+		// On resume, defer persisting until preflight checks complete so a failed
+		// resume never mutates the saved world state on disk.
+		if (!options?.resume) {
+			this.persist();
+		}
+	}
+
+	commit(): void {
 		this.persist();
+	}
+
+	private loadExistingOrThrow(expectedRunId: string): RunWorldState {
+		if (!isRegularFile(this.path)) {
+			throw Error(`Saved world state not found at ${this.path}`);
+		}
+		let raw: unknown;
+		try {
+			raw = JSON.parse(readFileSync(this.path, 'utf8'));
+		} catch (err) {
+			throw Error(
+				`Saved world state is unreadable or corrupt: ${err instanceof Error ? err.message : String(err)}`,
+			);
+		}
+		const parsed = RunWorldStateSchema.safeParse(raw);
+		if (!parsed.success) {
+			throw Error(
+				`Saved world state failed validation: ${parsed.error.issues[0]?.message ?? 'invalid schema'}`,
+			);
+		}
+		if (parsed.data.runId !== expectedRunId) {
+			throw Error(
+				`Saved world state belongs to run "${parsed.data.runId}", expected "${expectedRunId}".`,
+			);
+		}
+		return parsed.data;
+	}
+
+	listAllPages(): RenderedPage[] {
+		return Object.values(this.state.pages);
+	}
+
+	listVisitedUrls(): string[] {
+		return this.state.decisions
+			.filter((d) => d.method === 'GET' || d.method === 'HEAD')
+			.map((d) => d.url);
+	}
+
+	getMaxTurnIndex(): number {
+		let max = 0;
+		for (const t of this.state.turnTimings ?? []) {
+			if (t.turnIndex > max) max = t.turnIndex;
+		}
+		for (const d of this.state.decisions) {
+			if (d.turnIndex !== undefined && d.turnIndex > max) max = d.turnIndex;
+		}
+		return max;
 	}
 
 	isPrivateHost(host: string): boolean {
@@ -162,10 +239,6 @@ export class WorldStateStore {
 
 	private persist(): void {
 		if (this.closed) return;
-		mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
-		writeFileSync(this.path, `${JSON.stringify(this.state, null, 2)}\n`, {
-			encoding: 'utf8',
-			mode: 0o600,
-		});
+		writeFileAtomic(this.path, `${JSON.stringify(this.state, null, 2)}\n`);
 	}
 }

@@ -10,13 +10,20 @@ export function streamJobEvents<T extends { type: string }>(
 	return streamSSE(c, async (stream) => {
 		let done = false;
 		let resolveDone: (() => void) | null = null;
+		let writeChain: Promise<void> = Promise.resolve();
 		const waitDone = new Promise<void>((r) => {
 			resolveDone = r;
 		});
 
+		const enqueueWrite = (event: string, data: string) => {
+			writeChain = writeChain
+				.then(() => stream.writeSSE({ event, data }))
+				.catch(() => {});
+		};
+
 		const unsubscribe = subscribe((ev) => {
 			if (done) return;
-			void stream.writeSSE({ event: ev.type, data: JSON.stringify(ev) });
+			enqueueWrite(ev.type, JSON.stringify(ev));
 			if (ev.type === terminalType) {
 				done = true;
 				resolveDone?.();
@@ -32,7 +39,7 @@ export function streamJobEvents<T extends { type: string }>(
 		}
 
 		const ping = setInterval(() => {
-			if (!done) void stream.writeSSE({ event: 'ping', data: '{}' });
+			if (!done) enqueueWrite('ping', '{}');
 		}, 15_000);
 
 		stream.onAbort(() => {
@@ -45,5 +52,6 @@ export function streamJobEvents<T extends { type: string }>(
 		await waitDone;
 		clearInterval(ping);
 		unsubscribe();
+		await writeChain;
 	});
 }

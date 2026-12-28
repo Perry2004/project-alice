@@ -1,11 +1,14 @@
 import {
 	ChevronDown,
 	ChevronUp,
+	HardDrive,
 	Info,
 	Layers,
 	Loader2,
 	Pause,
+	Play,
 	Power,
+	RotateCcw,
 	Trash2,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -17,6 +20,7 @@ import {
 } from '@/components/ui/tooltip';
 import type { ActiveRunState, RunTrace } from '@/lib/types';
 import { formatDuration, formatPremise } from '@/lib/utils';
+import { formatBytes } from './dialogs/FreeDiskDialog.tsx';
 
 const RUN_STATUS_UI: Record<
 	ActiveRunState['status'],
@@ -32,6 +36,7 @@ const RUN_STATUS_UI: Record<
 interface RunHeaderProps {
 	trace: RunTrace;
 	isLiveRun: boolean;
+	hasOtherActiveRun: boolean;
 	liveState: ActiveRunState | null;
 	pauseElapsedMs: number;
 	worldPremise?: string;
@@ -40,13 +45,31 @@ interface RunHeaderProps {
 	onOpenBundle: (worldName: string) => void;
 	onEndSession: () => void;
 	isEndingSession: boolean;
+	onOpenResume: () => void;
+	onRerun: () => void;
+	onOpenFreeDisk: () => void;
 	onOpenInfo: () => void;
 	onDeleteRun: (runId: string) => void;
+}
+
+function resumeDisabledReason(
+	trace: RunTrace,
+	hasOtherActiveRun: boolean,
+): string | null {
+	if (hasOtherActiveRun) return 'End the active session before resuming';
+	if (trace.resumable) return null;
+	if (!trace.meta) return 'Legacy run without saved session state';
+	if (trace.meta.status !== 'ended') {
+		return `Run status is "${trace.meta.status}" (only cleanly ended runs can resume)`;
+	}
+	if (!trace.hasDisk) return 'VM disk was freed; cannot resume in-place';
+	return 'Run is not resumable';
 }
 
 export function RunHeader({
 	trace,
 	isLiveRun,
+	hasOtherActiveRun,
 	liveState,
 	pauseElapsedMs,
 	worldPremise,
@@ -55,10 +78,14 @@ export function RunHeader({
 	onOpenBundle,
 	onEndSession,
 	isEndingSession,
+	onOpenResume,
+	onRerun,
+	onOpenFreeDisk,
 	onOpenInfo,
 	onDeleteRun,
 }: RunHeaderProps) {
 	const statusUi = liveState ? RUN_STATUS_UI[liveState.status] : null;
+	const resumeReason = resumeDisabledReason(trace, hasOtherActiveRun);
 
 	return (
 		<div className="space-y-2">
@@ -124,7 +151,7 @@ export function RunHeader({
 				</div>
 
 				<div className="flex flex-wrap items-center gap-2 shrink-0">
-					{isLiveRun && (
+					{isLiveRun ? (
 						<Button
 							size="sm"
 							variant="outline"
@@ -138,6 +165,56 @@ export function RunHeader({
 							)}
 							End Session
 						</Button>
+					) : (
+						<>
+							<Tooltip>
+								<TooltipTrigger render={<span className="inline-flex" />}>
+									<Button
+										size="sm"
+										variant="default"
+										disabled={resumeReason !== null}
+										onClick={onOpenResume}
+									>
+										<Play className="size-3.5" />
+										Resume
+									</Button>
+								</TooltipTrigger>
+								<TooltipContent>
+									{resumeReason ?? 'Resume this session in-place'}
+								</TooltipContent>
+							</Tooltip>
+							<Tooltip>
+								<TooltipTrigger render={<span className="inline-flex" />}>
+									<Button size="sm" variant="outline" onClick={onRerun}>
+										<RotateCcw className="size-3.5" />
+										Re-run
+									</Button>
+								</TooltipTrigger>
+								<TooltipContent>
+									Start a fresh run with these settings
+								</TooltipContent>
+							</Tooltip>
+							{trace.hasDisk && (
+								<Tooltip>
+									<TooltipTrigger
+										render={
+											<Button
+												variant="outline"
+												size="icon-sm"
+												onClick={onOpenFreeDisk}
+												aria-label="Free VM disk"
+												className="text-muted-foreground hover:text-foreground"
+											/>
+										}
+									>
+										<HardDrive className="size-3.5" />
+									</TooltipTrigger>
+									<TooltipContent>
+										Free VM disk ({formatBytes(trace.diskSizeBytes ?? 0)})
+									</TooltipContent>
+								</Tooltip>
+							)}
+						</>
 					)}
 					<Tooltip>
 						<TooltipTrigger

@@ -1,26 +1,40 @@
-import { readFileSync, rmSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
+import {
+	deleteRunDisk,
+	deleteRunStorage,
+	getRunDiskSizeBytes,
+	hasRunDisk,
+	isRegularFile,
+	listAllRunIds,
+	resolveRunPaths,
+} from '../../runs/layout.ts';
+import {
+	hasBundleSnapshot,
+	isRunResumable,
+	readRunMeta,
+} from '../../runs/meta.ts';
 import type { RunWorldState } from '../../world/types.ts';
 import type { ActiveRunState } from '../jobs/runJob.ts';
-import { isFile, listIds, parseJsonlLines, REPO_ROOT } from './fs.ts';
+import { parseJsonlLines, REPO_ROOT } from './fs.ts';
 
 type RawWorldJson = Partial<RunWorldState>;
+
+const runsRoot = () => resolve(REPO_ROOT, '.alice/runs');
 
 export function readWorldJson(runId: string): {
 	hasWorldJson: boolean;
 	worldJson: RawWorldJson | null;
 } {
-	const worldJsonPath = resolve(
-		REPO_ROOT,
-		'.alice/runs',
-		`${runId}.world.json`,
-	);
-	if (!isFile(worldJsonPath)) return { hasWorldJson: false, worldJson: null };
+	const paths = resolveRunPaths(runId, runsRoot());
+	if (!paths || !isRegularFile(paths.worldPath)) {
+		return { hasWorldJson: false, worldJson: null };
+	}
 	try {
 		return {
 			hasWorldJson: true,
 			worldJson: JSON.parse(
-				readFileSync(worldJsonPath, 'utf8'),
+				readFileSync(paths.worldPath, 'utf8'),
 			) as RawWorldJson,
 		};
 	} catch {
@@ -29,7 +43,7 @@ export function readWorldJson(runId: string): {
 }
 
 export function listRunIds(active: ActiveRunState | null): string[] {
-	const ids = listIds(resolve(REPO_ROOT, '.alice/runs'), '.jsonl');
+	const ids = listAllRunIds(runsRoot());
 	if (active && active.status !== 'ended' && !ids.includes(active.runId)) {
 		ids.push(active.runId);
 	}
@@ -38,11 +52,16 @@ export function listRunIds(active: ActiveRunState | null): string[] {
 }
 
 export function summarizeRun(runId: string, active: ActiveRunState | null) {
-	const jsonlPath = resolve(REPO_ROOT, '.alice/runs', `${runId}.jsonl`);
-	const entries = isFile(jsonlPath)
-		? parseJsonlLines(readFileSync(jsonlPath, 'utf8'))
-		: [];
+	const root = runsRoot();
+	const paths = resolveRunPaths(runId, root);
+	const entries =
+		paths && isRegularFile(paths.sessionPath)
+			? parseJsonlLines(readFileSync(paths.sessionPath, 'utf8'))
+			: [];
 	const { hasWorldJson, worldJson } = readWorldJson(runId);
+	const meta = readRunMeta(runId, root);
+	const hasDisk = hasRunDisk(runId, root);
+	const diskSizeBytes = hasDisk ? getRunDiskSizeBytes(runId, root) : 0;
 
 	let model: string | null = null;
 	let thinkingLevel: string | null = null;
@@ -118,18 +137,19 @@ export function summarizeRun(runId: string, active: ActiveRunState | null) {
 	const hostTimestamp = hostMatch
 		? `${hostMatch[1]}:${hostMatch[2]}:${hostMatch[3]}`
 		: null;
-	const world =
+	const worldFromBundle =
 		typeof worldJson?.bundlePath === 'string' && worldJson.bundlePath
 			? basename(worldJson.bundlePath)
 					.replace(/\.bundle\.ya?ml$/i, '')
 					.replace(/\.ya?ml$/i, '') || null
 			: null;
+	const world = meta?.world ?? worldFromBundle;
 
 	const effectiveThinkingLevel =
 		(thinkingLevel ?? 'off') === 'off' &&
 		(hasThinkingText || reasoningTokens > 0)
 			? 'default'
-			: (thinkingLevel ?? 'off');
+			: (thinkingLevel ?? meta?.thinking ?? 'off');
 
 	const isActive = active?.runId === runId && active.status !== 'ended';
 
@@ -137,9 +157,15 @@ export function summarizeRun(runId: string, active: ActiveRunState | null) {
 		id: runId,
 		world: world ?? (isActive ? active.world : null),
 		timestamp:
-			hostTimestamp ?? guestClock ?? (isActive ? active.startedAt : ''),
+			hostTimestamp ??
+			meta?.createdAt ??
+			guestClock ??
+			(isActive ? active.startedAt : ''),
 		guestClock,
-		model: model ?? (isActive ? active.model : 'unknown'),
+		model: meta?.model ?? model ?? (isActive ? active.model : 'unknown'),
+		worldModel: meta?.worldModel ?? (isActive ? active.worldModel : undefined),
+		decisionModel:
+			meta?.decisionModel ?? (isActive ? active.decisionModel : undefined),
 		thinkingLevel: isActive ? active.thinking : effectiveThinkingLevel,
 		hasThinkingText,
 		guestDurationMs:
@@ -152,31 +178,48 @@ export function summarizeRun(runId: string, active: ActiveRunState | null) {
 		reasoningTokens,
 		coldMisses: worldJson?.coldRenders ?? 0,
 		hasWorldJson,
-		promptPreview,
+		promptPreview: promptPreview || (meta?.prompt?.slice(0, 180) ?? ''),
 		liveStatus: isActive ? active.status : undefined,
+		runStatus: meta?.status,
+		hasDisk,
+		diskSizeBytes,
+		resumable: !isActive && isRunResumable(meta, hasDisk),
+		hasBundleSnapshot: hasBundleSnapshot(runId, root),
 	};
 }
 
 export function readRunDetail(runId: string, active: ActiveRunState | null) {
-	const jsonlPath = resolve(REPO_ROOT, '.alice/runs', `${runId}.jsonl`);
+	const root = runsRoot();
+	const paths = resolveRunPaths(runId, root);
 	const isActive = active?.runId === runId && active.status !== 'ended';
-	if (!isFile(jsonlPath) && !isActive) return null;
+	if (!paths && !isActive) return null;
 
-	const rawJsonl = isFile(jsonlPath) ? readFileSync(jsonlPath, 'utf8') : '';
+	const rawJsonl =
+		paths && isRegularFile(paths.sessionPath)
+			? readFileSync(paths.sessionPath, 'utf8')
+			: '';
 	const { worldJson } = readWorldJson(runId);
+	const meta = readRunMeta(runId, root);
+	const hasDisk = hasRunDisk(runId, root);
+	const diskSizeBytes = hasDisk ? getRunDiskSizeBytes(runId, root) : 0;
+
 	return {
 		id: runId,
 		entries: parseJsonlLines(rawJsonl),
 		worldJson,
 		activeRun: isActive ? active : null,
+		meta,
+		hasDisk,
+		diskSizeBytes,
+		resumable: !isActive && isRunResumable(meta, hasDisk),
+		hasBundleSnapshot: hasBundleSnapshot(runId, root),
 	};
 }
 
 export function deleteRunFiles(runId: string): boolean {
-	const jsonlPath = resolve(REPO_ROOT, '.alice/runs', `${runId}.jsonl`);
-	const worldPath = resolve(REPO_ROOT, '.alice/runs', `${runId}.world.json`);
-	if (!isFile(jsonlPath) && !isFile(worldPath)) return false;
-	rmSync(jsonlPath, { force: true });
-	rmSync(worldPath, { force: true });
-	return true;
+	return deleteRunStorage(runId, runsRoot());
+}
+
+export function freeRunDisk(runId: string): boolean {
+	return deleteRunDisk(runId, runsRoot());
 }

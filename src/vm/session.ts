@@ -7,7 +7,11 @@ import { createWorldTls } from '../gateway/tls.ts';
 import { createWorld, type WorldActivityEvent } from '../world/index.ts';
 import type { WorldBundle } from '../world/schema.ts';
 import { boot } from './index.ts';
-import { guestEras, normalizeGuest } from './normalize.ts';
+import {
+	guestEras,
+	normalizeGuest,
+	normalizeGuestOnResume,
+} from './normalize.ts';
 
 export async function bootWorldSession(options: {
 	config: StartConfig;
@@ -16,12 +20,18 @@ export async function bootWorldSession(options: {
 	runId: string;
 	runsDir?: string;
 	hvfDir?: string;
+	diskPath?: string;
+	worldStatePath?: string;
+	resume?: boolean;
+	mergeNewSeeds?: boolean;
+	initialClockMs?: number;
 	isCancelled?: () => boolean;
-	onVmCreated?: (close: () => Promise<void>) => void;
+	onVmCreated?: (close: (opts?: { sync?: boolean }) => Promise<void>) => void;
 	onActivity?: (event: WorldActivityEvent) => void;
 	onPauseChange?: (paused: boolean) => void;
 }) {
 	const { config, bundle, bundlePath, runId } = options;
+	const resume = Boolean(options.resume);
 	const scene = createWorld(
 		config,
 		bundle,
@@ -29,6 +39,12 @@ export async function bootWorldSession(options: {
 		runId,
 		options.runsDir,
 		options.onActivity,
+		{
+			statePath: options.worldStatePath,
+			resume,
+			mergeNewSeeds: options.mergeNewSeeds,
+			initialClockMs: options.initialClockMs,
+		},
 	);
 	const { clock } = scene;
 	const eras = guestEras(clock.seconds);
@@ -48,6 +64,7 @@ export async function bootWorldSession(options: {
 		}),
 		clock.seconds,
 		options.hvfDir ? resolve(options.hvfDir) : undefined,
+		options.diskPath ? { diskPath: options.diskPath, resume } : undefined,
 	);
 	options.onVmCreated?.(close);
 
@@ -58,14 +75,24 @@ export async function bootWorldSession(options: {
 
 	try {
 		worldDns.attach(vm);
-		await normalizeGuest(vm, {
-			hostname: config.hostname,
-			username: config.username,
-			clockSeconds: clock.seconds,
-			eras,
-			nameservers: worldDns.nameservers,
-			caCertPem: worldTls.caCertPem,
-		});
+		if (resume) {
+			await normalizeGuestOnResume(vm, {
+				hostname: config.hostname,
+				username: config.username,
+				clockSeconds: clock.seconds,
+				nameservers: worldDns.nameservers,
+				caCertPem: worldTls.caCertPem,
+			});
+		} else {
+			await normalizeGuest(vm, {
+				hostname: config.hostname,
+				username: config.username,
+				clockSeconds: clock.seconds,
+				eras,
+				nameservers: worldDns.nameservers,
+				caCertPem: worldTls.caCertPem,
+			});
+		}
 		monitor.setPauseListener(options.onPauseChange);
 		clock.start(monitor);
 	} catch (error) {

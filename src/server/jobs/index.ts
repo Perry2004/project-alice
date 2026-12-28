@@ -30,6 +30,7 @@ export {
 	type LiveToolItem,
 	type LiveTurnSnapshot,
 	type RunStreamEvent,
+	resumeRunJob,
 	sendRunMessage,
 	startRunJob,
 	subscribeRun,

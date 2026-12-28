@@ -32,10 +32,16 @@ export function WorldStatusBadge({
 			? ShieldCheck
 			: ShieldAlert;
 
+	const isStale = sourceStatus === 'stale';
+
 	return (
 		<Badge
 			variant={sourceStatus === 'fresh' ? 'secondary' : 'outline'}
-			className="capitalize"
+			className={
+				isStale
+					? 'capitalize border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400'
+					: 'capitalize'
+			}
 		>
 			<Icon className="size-3" />
 			{auditStatus}

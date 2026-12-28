@@ -7,6 +7,7 @@ import {
 	endActiveRun,
 	getActiveRunState,
 	keepAliveRun,
+	resumeRunJob,
 	sendRunMessage,
 	startRunJob,
 	subscribeRun,
@@ -15,6 +16,7 @@ import { streamJobEvents } from '../sse.ts';
 import { REPO_ROOT, validId } from '../store/fs.ts';
 import {
 	deleteRunFiles,
+	freeRunDisk,
 	listRunIds,
 	readRunDetail,
 	summarizeRun,
@@ -27,6 +29,15 @@ const StartRunSchema = z.object({
 	worldModel: z.string().optional(),
 	decisionModel: z.string().optional(),
 	thinking: z.enum(THINKING_LEVELS).optional(),
+});
+
+const ResumeRunSchema = z.object({
+	prompt: z.string().trim().optional(),
+	model: z.string().optional(),
+	worldModel: z.string().optional(),
+	decisionModel: z.string().optional(),
+	thinking: z.enum(THINKING_LEVELS).optional(),
+	worldSource: z.enum(['snapshot', 'latest']).optional(),
 });
 
 const SendMessageSchema = z.object({
@@ -100,6 +111,36 @@ export function createRunRoutes() {
 		return c.json({ ok: true });
 	});
 
+	app.post('/:id/resume', async (c) => {
+		const runId = requireRunId(c.req.param('id'));
+		const raw = await c.req.text();
+		const body = ResumeRunSchema.parse(raw ? JSON.parse(raw) : {});
+		const state = resumeRunJob(runId, body, REPO_ROOT);
+		return c.json({ run: state });
+	});
+
+	app.delete('/:id/disk', (c) => {
+		const runId = requireRunId(c.req.param('id'));
+		const active = getActiveRunState();
+		if (active?.runId === runId && active.status !== 'ended') {
+			return c.json(
+				{ error: 'Cannot free VM disk while the session is active.' },
+				409,
+			);
+		}
+		try {
+			if (!freeRunDisk(runId)) {
+				return c.json({ error: 'VM disk not found for this run' }, 404);
+			}
+		} catch (err) {
+			return c.json(
+				{ error: err instanceof Error ? err.message : String(err) },
+				409,
+			);
+		}
+		return c.json({ ok: true });
+	});
+
 	app.delete('/:id', (c) => {
 		const runId = requireRunId(c.req.param('id'));
 		const active = getActiveRunState();
@@ -109,8 +150,15 @@ export function createRunRoutes() {
 				409,
 			);
 		}
-		if (!deleteRunFiles(runId)) {
-			return c.json({ error: 'Run not found' }, 404);
+		try {
+			if (!deleteRunFiles(runId)) {
+				return c.json({ error: 'Run not found' }, 404);
+			}
+		} catch (err) {
+			return c.json(
+				{ error: err instanceof Error ? err.message : String(err) },
+				409,
+			);
 		}
 		return c.json({ ok: true });
 	});

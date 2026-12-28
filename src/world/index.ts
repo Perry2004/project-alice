@@ -62,6 +62,38 @@ function collectInitialWorldHosts(
 	return worldHosts;
 }
 
+function restoreVisitedState(
+	store: WorldStateStore,
+	bundle: WorldBundle,
+	worldHosts: Set<string>,
+	seenInRun: Set<string>,
+): void {
+	for (const url of store.listVisitedUrls()) {
+		seenInRun.add(url);
+	}
+	for (const page of store.listAllPages()) {
+		if (page.origin === 'seed') continue;
+		seenInRun.add(page.url);
+		if (!isExternalRuleHost(bundle, page.host)) {
+			worldHosts.add(page.host);
+		}
+		addDiscoveredWorldHosts(bundle, worldHosts, page.body);
+	}
+}
+
+async function waitSyntheticLatency(
+	clock: Clock,
+	isRepeatHit: boolean,
+): Promise<void> {
+	const latencyMs = isRepeatHit ? randomInt(50, 150) : randomInt(150, 600);
+	const deadline = clock.now().getTime() + latencyMs;
+	let remaining = latencyMs;
+	while (remaining > 0) {
+		await delay(remaining);
+		remaining = deadline - clock.now().getTime();
+	}
+}
+
 export function createWorld(
 	settings: WorldRuntime['settings'],
 	bundle: WorldBundle,
@@ -69,9 +101,24 @@ export function createWorld(
 	runId: string,
 	runsDir = '.alice/runs',
 	onActivity?: (event: WorldActivityEvent) => void,
+	options?: {
+		statePath?: string;
+		resume?: boolean;
+		mergeNewSeeds?: boolean;
+		initialClockMs?: number;
+	},
 ) {
-	const clock = new Clock(Date.parse(bundle.now));
-	const store = new WorldStateStore(runId, bundlePath, bundle, runsDir);
+	const initialEpoch =
+		options?.initialClockMs !== undefined &&
+		Number.isFinite(options.initialClockMs)
+			? options.initialClockMs
+			: Date.parse(bundle.now);
+	const clock = new Clock(initialEpoch);
+	const store = new WorldStateStore(runId, bundlePath, bundle, runsDir, {
+		statePath: options?.statePath,
+		resume: options?.resume,
+		mergeNewSeeds: options?.mergeNewSeeds,
+	});
 	const sitesByHost = new Map<string, SiteBlueprint>(
 		bundle.sites.map((site) => [site.host.toLowerCase(), site]),
 	);
@@ -80,6 +127,9 @@ export function createWorld(
 	const mutationEpoch = new Map<string, number>();
 	const staticCache = new Map<string, WorldResponse>();
 	const seenInRun = new Set<string>();
+	if (options?.resume) {
+		restoreVisitedState(store, bundle, worldHosts, seenInRun);
+	}
 	let activeTurnIndex: number | undefined;
 
 	const rt: WorldRuntime = {
@@ -201,6 +251,7 @@ export function createWorld(
 		clock,
 		routing: bundle.routing,
 		statePath: store.path,
+		lastTurnIndex: store.getMaxTurnIndex(),
 		now: () => clock.now(),
 		hasHost: (hostname: string) => worldHosts.has(hostname.toLowerCase()),
 		listHosts: () => [...worldHosts],
@@ -208,6 +259,7 @@ export function createWorld(
 			activeTurnIndex = index;
 		},
 		recordTurnTiming: (timing: TurnTiming) => store.recordTurnTiming(timing),
+		commitState: () => store.commit(),
 		close: () => store.close(),
 		async handle(req: WorldRequest): Promise<WorldResponse | undefined> {
 			const href = normalizeWorldUrl(req.url.href);
@@ -236,14 +288,7 @@ export function createWorld(
 			}
 
 			if (!response) return undefined;
-
-			const latencyMs = isRepeatHit ? randomInt(50, 150) : randomInt(150, 600);
-			const deadline = clock.now().getTime() + latencyMs;
-			let remaining = latencyMs;
-			while (remaining > 0) {
-				await delay(remaining);
-				remaining = deadline - clock.now().getTime();
-			}
+			await waitSyntheticLatency(clock, isRepeatHit);
 			return response;
 		},
 	};

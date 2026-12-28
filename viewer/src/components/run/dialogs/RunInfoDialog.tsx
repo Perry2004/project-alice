@@ -13,6 +13,7 @@ import {
 	formatNumber,
 	formatPremise,
 } from '@/lib/utils';
+import { formatBytes } from './FreeDiskDialog.tsx';
 
 export function RunInfoDialog({
 	open,
@@ -100,6 +101,20 @@ export function RunInfoDialog({
 							{trace.worldState?.pages.length ?? 0}
 						</dd>
 					</div>
+					<div>
+						<dt className="text-muted-foreground">VM Disk</dt>
+						<dd className="font-mono mt-0.5">
+							{trace.hasDisk
+								? formatBytes(trace.diskSizeBytes ?? 0)
+								: 'Not saved'}
+						</dd>
+					</div>
+					{trace.meta && (trace.meta.resumeCount ?? 0) > 0 && (
+						<div>
+							<dt className="text-muted-foreground">Resumes</dt>
+							<dd className="font-mono mt-0.5">{trace.meta.resumeCount}</dd>
+						</div>
+					)}
 				</dl>
 			</DialogContent>
 		</Dialog>
