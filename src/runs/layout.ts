@@ -64,7 +64,7 @@ export function folderRunPaths(
 		worldPath: resolve(dir, 'world.json'),
 		bundlePath: resolve(dir, 'bundle.json'),
 		metaPath: resolve(dir, 'meta.json'),
-		diskPath: resolve(dir, 'disk.ext4'),
+		diskPath: resolve(dir, 'disk.qcow2'),
 		lockPath: resolve(dir, '.lock'),
 	};
 }
@@ -79,7 +79,7 @@ export function flatRunPaths(runId: string, runsDir = '.alice/runs'): RunPaths {
 		worldPath: resolve(base, `${runId}.world.json`),
 		bundlePath: resolve(base, `${runId}.bundle.json`),
 		metaPath: resolve(base, `${runId}.meta.json`),
-		diskPath: resolve(base, `${runId}.disk.ext4`),
+		diskPath: resolve(base, `${runId}.disk.qcow2`),
 		lockPath: resolve(base, `${runId}.lock`),
 	};
 }
@@ -164,7 +164,7 @@ export function getRunDiskSizeBytes(
 	try {
 		const st = lstatSync(paths.diskPath);
 		if (!st.isFile() || st.isSymbolicLink()) return 0;
-		return st.blocks > 0 ? st.blocks * 512 : st.size;
+		return typeof st.blocks === 'number' ? st.blocks * 512 : st.size;
 	} catch {
 		return 0;
 	}
