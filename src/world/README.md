@@ -26,7 +26,7 @@ flowchart TD
     Decision -->|"not_found"| NotFound["404 Not Found"]
     Decision -->|"unreachable"| Blocked
 
-    Generate --> Persist["Save to WorldStateStore (.world.json)"]
+    Generate --> Persist["Save to WorldStateStore (world.json)"]
     ServeReal --> Persist
     RealAug --> Persist
     NotFound --> Persist
@@ -53,3 +53,4 @@ flowchart LR
 
 - **Checkpointing**: Every completed turn is saved to `.alice/bundles/<name>.checkpoint.json`. Interrupted runs resume automatically unless `--force` is passed.
 - **Traceability**: All Builder/Reviewer messages, reasoning, and tool calls are streamed to `.alice/bundles/<name>.enchant.jsonl` and viewable live in the Web UI's **Enchant Trace** tab.
+- **Mid-Run Time Jumps**: Forward-only clock advances (`src/world/runtime/time.ts`, `clock.ts`) evict cached pages with seed tombstones, preserve events and discovered hosts, pass world-only time notes to the renderer, and persist jump records in `world.json` and `session.jsonl`.
