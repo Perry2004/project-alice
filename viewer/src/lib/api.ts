@@ -105,6 +105,7 @@ export async function fetchRunDetail(id: string): Promise<{
 		worldJson: unknown | null;
 		activeRun?: ActiveRunState | null;
 		meta?: RunMeta | null;
+		isLocked?: boolean;
 		hasDisk?: boolean;
 		diskSizeBytes?: number;
 		resumable?: boolean;
@@ -246,6 +247,7 @@ export async function fetchWorldDetail(
 		rawEnchantJsonl?: string | null;
 		checkpoint?: CheckpointSummary;
 		activeEnchant?: ActiveEnchantState | null;
+		externalEnchanting?: boolean;
 	}>(
 		`/api/worlds/${encodeURIComponent(name)}`,
 		`Failed to load world "${name}"`,

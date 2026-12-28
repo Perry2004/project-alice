@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import {
 	deleteRun,
 	deleteWorld,
@@ -181,6 +181,40 @@ export function useAppData(params: {
 				? false
 				: 30_000,
 	});
+
+	const selectedRunIdRef = useRef(selectedRunId);
+	const selectedWorldNameRef = useRef(selectedWorldName);
+	selectedRunIdRef.current = selectedRunId;
+	selectedWorldNameRef.current = selectedWorldName;
+
+	useEffect(() => {
+		const es = new EventSource('/api/events');
+		es.onmessage = (e) => {
+			try {
+				const data = JSON.parse(e.data) as { type?: string };
+				if (data.type === 'worlds_changed') {
+					void queryClient.invalidateQueries({ queryKey: ['worlds'] });
+					if (selectedWorldNameRef.current) {
+						void queryClient.invalidateQueries({
+							queryKey: ['world', selectedWorldNameRef.current],
+						});
+					}
+				} else if (data.type === 'runs_changed') {
+					void queryClient.invalidateQueries({ queryKey: ['runs'] });
+					if (selectedRunIdRef.current) {
+						void queryClient.invalidateQueries({
+							queryKey: ['run', selectedRunIdRef.current],
+						});
+					}
+				}
+			} catch {
+				// Ignore malformed frames
+			}
+		};
+		return () => {
+			es.close();
+		};
+	}, [queryClient]);
 
 	const handleReload = useCallback(() => {
 		void queryClient.invalidateQueries({ queryKey: ['runs'] });

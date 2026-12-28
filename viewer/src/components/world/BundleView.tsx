@@ -2,20 +2,13 @@ import { useMutation } from '@tanstack/react-query';
 import {
 	AlertCircle,
 	ArrowDown,
-	ArrowRight,
 	BookOpen,
 	ChevronDown,
 	ChevronUp,
 	FileCode2,
 	FolderOpen,
 	Globe,
-	Info,
-	Loader2,
-	Pencil,
-	Play,
 	Sparkles,
-	Square,
-	Trash2,
 } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -35,11 +28,9 @@ import { useUiStore, type WorldTab } from '@/lib/store';
 import type { ActiveEnchantState, ParsedBundle } from '@/lib/types';
 import { formatPremise } from '@/lib/utils';
 import { EnchantView } from '../enchant/EnchantView.tsx';
+import { BundleHeader } from './BundleHeader.tsx';
 import { EnchantConfirmDialog } from './dialogs/EnchantConfirmDialog.tsx';
-import {
-	WorldDetailsDialog,
-	WorldStatusBadge,
-} from './dialogs/WorldDetailsDialog.tsx';
+import { WorldDetailsDialog } from './dialogs/WorldDetailsDialog.tsx';
 import { HomeFilesTab } from './tabs/HomeFilesTab.tsx';
 import { LoreTab } from './tabs/LoreTab.tsx';
 import { RawTab } from './tabs/RawTab.tsx';
@@ -71,6 +62,9 @@ export function BundleView({
 			activeEnchant.status === 'running') ||
 		(bundle.activeEnchant?.world === bundle.name &&
 			bundle.activeEnchant.status === 'running');
+	const isExternalEnchanting =
+		!isEnchantingThis && Boolean(bundle.externalEnchanting);
+	const isAnyEnchantingThis = isEnchantingThis || isExternalEnchanting;
 	const isOtherEnchanting =
 		activeEnchant !== null &&
 		activeEnchant.status === 'running' &&
@@ -137,7 +131,7 @@ export function BundleView({
 	const homeFilesEmpty = bundle.homeFiles.length === 0;
 	const loreEmpty = bundle.lore.length === 0;
 	const enchantTraceEmpty =
-		!bundle.enchantTrace && !liveEnchant && !isEnchantingThis;
+		!bundle.enchantTrace && !liveEnchant && !isAnyEnchantingThis;
 
 	const tabDisabled: Record<WorldTab, string | null> = {
 		'seed-pages': seedPagesEmpty
@@ -190,143 +184,28 @@ export function BundleView({
 			<ScrollArea className="h-full" viewportRef={viewportRef}>
 				<div ref={contentRef} className="max-w-4xl mx-auto px-6 py-8 space-y-6">
 					<div className="space-y-3">
-						<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
-							<div className="flex flex-wrap items-center gap-2 min-w-0">
-								<h1 className="text-xl font-semibold tracking-tight">
-									{bundle.title}
-								</h1>
-								<WorldStatusBadge
-									hasBundle={bundle.hasBundle}
-									auditStatus={bundle.auditStatus}
-									sourceStatus={bundle.sourceStatus}
-								/>
-							</div>
-
-							<div className="flex flex-wrap items-center gap-2">
-								<Tooltip>
-									<TooltipTrigger
-										render={
-											<Button
-												size="icon-sm"
-												variant="outline"
-												onClick={() => setDetailsOpen(true)}
-												aria-label="World details"
-											/>
-										}
-									>
-										<Info className="size-3.5" />
-									</TooltipTrigger>
-									<TooltipContent>World details & premise</TooltipContent>
-								</Tooltip>
-								<Tooltip>
-									<TooltipTrigger render={<span className="inline-flex" />}>
-										<Button
-											size="icon-sm"
-											variant="outline"
-											disabled={isEnchantingThis}
-											onClick={onEditWorld}
-											aria-label="Edit world"
-										>
-											<Pencil className="size-3.5" />
-										</Button>
-									</TooltipTrigger>
-									<TooltipContent>
-										{isEnchantingThis
-											? 'Cannot edit while enchanting'
-											: 'Edit world.yaml'}
-									</TooltipContent>
-								</Tooltip>
-								<Tooltip>
-									<TooltipTrigger render={<span className="inline-flex" />}>
-										<Button
-											size="icon-sm"
-											variant="outline"
-											disabled={isEnchantingThis || hasActiveRunForWorld}
-											onClick={onDeleteWorld}
-											aria-label="Delete world"
-											className="text-muted-foreground hover:text-destructive"
-										>
-											<Trash2 className="size-3.5" />
-										</Button>
-									</TooltipTrigger>
-									<TooltipContent>
-										{isEnchantingThis
-											? 'Cancel enchant before deleting'
-											: hasActiveRunForWorld
-												? 'End active run before deleting'
-												: 'Delete world'}
-									</TooltipContent>
-								</Tooltip>
-								{bundle.hasBundle && (
-									<Button
-										size="sm"
-										onClick={() => onStartRunForWorld(bundle.name)}
-									>
-										<Play className="size-3.5" />
-										Start Run
-									</Button>
-								)}
-								{isEnchantingThis ? (
-									<Button
-										size="sm"
-										variant="destructive"
-										disabled={cancelMutation.isPending}
-										onClick={() => cancelMutation.mutate()}
-									>
-										<Square className="size-3.5" />
-										Cancel Enchant
-									</Button>
-								) : (
-									bundle.hasWorldYaml && (
-										<Tooltip>
-											<TooltipTrigger
-												render={
-													<Button
-														size="sm"
-														variant={bundle.hasBundle ? 'outline' : 'default'}
-														disabled={
-															enchantMutation.isPending || isOtherEnchanting
-														}
-														onClick={() => {
-															if (
-																bundle.checkpoint.hasCheckpoint ||
-																bundle.hasBundle
-															) {
-																setEnchantDialogOpen(true);
-															} else {
-																enchantMutation.mutate(true);
-															}
-														}}
-													/>
-												}
-											>
-												{enchantMutation.isPending ? (
-													<Loader2 className="size-3.5 animate-spin" />
-												) : (
-													<Sparkles className="size-3.5" />
-												)}
-												{bundle.hasBundle ? 'Re-enchant' : 'Enchant'}
-											</TooltipTrigger>
-											<TooltipContent>
-												{bundle.hasBundle
-													? "Rebuild this world's sites, lore, files, and seed pages"
-													: 'Generate sites, lore, files, and seed pages for this world'}
-											</TooltipContent>
-										</Tooltip>
-									)
-								)}
-								{bundle.hasBundle && (
-									<Button
-										size="sm"
-										variant="outline"
-										onClick={() => onViewRunsForWorld(bundle.name)}
-									>
-										Runs
-										<ArrowRight className="size-3.5" />
-									</Button>
-								)}
-							</div>
-						</div>
+						<BundleHeader
+							bundle={bundle}
+							isEnchantingThis={isEnchantingThis}
+							isExternalEnchanting={isExternalEnchanting}
+							isOtherEnchanting={isOtherEnchanting}
+							hasActiveRunForWorld={hasActiveRunForWorld}
+							isStartingEnchant={enchantMutation.isPending}
+							isCancellingEnchant={cancelMutation.isPending}
+							onOpenDetails={() => setDetailsOpen(true)}
+							onEditWorld={onEditWorld}
+							onDeleteWorld={onDeleteWorld}
+							onStartRun={() => onStartRunForWorld(bundle.name)}
+							onCancelEnchant={() => cancelMutation.mutate()}
+							onClickEnchant={() => {
+								if (bundle.checkpoint.hasCheckpoint || bundle.hasBundle) {
+									setEnchantDialogOpen(true);
+								} else {
+									enchantMutation.mutate(true);
+								}
+							}}
+							onViewRuns={() => onViewRunsForWorld(bundle.name)}
+						/>
 
 						{bundle.premise && (
 							<button
@@ -359,7 +238,7 @@ export function BundleView({
 							</Alert>
 						)}
 
-						{!bundle.hasBundle && !isEnchantingThis && (
+						{!bundle.hasBundle && !isAnyEnchantingThis && (
 							<Alert>
 								<Sparkles className="size-4" />
 								<AlertDescription>

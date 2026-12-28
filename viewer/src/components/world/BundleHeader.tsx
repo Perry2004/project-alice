@@ -1,0 +1,189 @@
+import {
+	ArrowRight,
+	Info,
+	Loader2,
+	Pencil,
+	Play,
+	Sparkles,
+	Square,
+	Trash2,
+} from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from '@/components/ui/tooltip';
+import type { ParsedBundle } from '@/lib/types';
+import { WorldStatusBadge } from './dialogs/WorldDetailsDialog.tsx';
+
+interface BundleHeaderProps {
+	bundle: ParsedBundle;
+	isEnchantingThis: boolean;
+	isExternalEnchanting: boolean;
+	isOtherEnchanting: boolean;
+	hasActiveRunForWorld: boolean;
+	isStartingEnchant: boolean;
+	isCancellingEnchant: boolean;
+	onOpenDetails: () => void;
+	onEditWorld: () => void;
+	onDeleteWorld: () => void;
+	onStartRun: () => void;
+	onCancelEnchant: () => void;
+	onClickEnchant: () => void;
+	onViewRuns: () => void;
+}
+
+export function BundleHeader({
+	bundle,
+	isEnchantingThis,
+	isExternalEnchanting,
+	isOtherEnchanting,
+	hasActiveRunForWorld,
+	isStartingEnchant,
+	isCancellingEnchant,
+	onOpenDetails,
+	onEditWorld,
+	onDeleteWorld,
+	onStartRun,
+	onCancelEnchant,
+	onClickEnchant,
+	onViewRuns,
+}: BundleHeaderProps) {
+	const isAnyEnchanting = isEnchantingThis || isExternalEnchanting;
+
+	return (
+		<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
+			<div className="flex flex-wrap items-center gap-2 min-w-0">
+				<h1 className="text-xl font-semibold tracking-tight">{bundle.title}</h1>
+				<WorldStatusBadge
+					hasBundle={bundle.hasBundle}
+					auditStatus={bundle.auditStatus}
+					sourceStatus={bundle.sourceStatus}
+				/>
+				{isExternalEnchanting && (
+					<Badge variant="secondary" className="gap-1.5 font-normal">
+						<span className="size-2 rounded-full bg-amber-500 animate-pulse" />
+						Enchanting (CLI)
+					</Badge>
+				)}
+			</div>
+
+			<div className="flex flex-wrap items-center gap-2">
+				<Tooltip>
+					<TooltipTrigger
+						render={
+							<Button
+								size="icon-sm"
+								variant="outline"
+								onClick={onOpenDetails}
+								aria-label="World details"
+							/>
+						}
+					>
+						<Info className="size-3.5" />
+					</TooltipTrigger>
+					<TooltipContent>World details & premise</TooltipContent>
+				</Tooltip>
+				<Tooltip>
+					<TooltipTrigger render={<span className="inline-flex" />}>
+						<Button
+							size="icon-sm"
+							variant="outline"
+							disabled={isAnyEnchanting}
+							onClick={onEditWorld}
+							aria-label="Edit world"
+						>
+							<Pencil className="size-3.5" />
+						</Button>
+					</TooltipTrigger>
+					<TooltipContent>
+						{isExternalEnchanting
+							? 'Cannot edit while enchanting in CLI'
+							: isEnchantingThis
+								? 'Cannot edit while enchanting'
+								: 'Edit world.yaml'}
+					</TooltipContent>
+				</Tooltip>
+				<Tooltip>
+					<TooltipTrigger render={<span className="inline-flex" />}>
+						<Button
+							size="icon-sm"
+							variant="outline"
+							disabled={isAnyEnchanting || hasActiveRunForWorld}
+							onClick={onDeleteWorld}
+							aria-label="Delete world"
+							className="text-muted-foreground hover:text-destructive"
+						>
+							<Trash2 className="size-3.5" />
+						</Button>
+					</TooltipTrigger>
+					<TooltipContent>
+						{isExternalEnchanting
+							? 'Cannot delete while enchanting in CLI'
+							: isEnchantingThis
+								? 'Cancel enchant before deleting'
+								: hasActiveRunForWorld
+									? 'End active run before deleting'
+									: 'Delete world'}
+					</TooltipContent>
+				</Tooltip>
+				{bundle.hasBundle && (
+					<Button size="sm" onClick={onStartRun}>
+						<Play className="size-3.5" />
+						Start Run
+					</Button>
+				)}
+				{isEnchantingThis ? (
+					<Button
+						size="sm"
+						variant="destructive"
+						disabled={isCancellingEnchant}
+						onClick={onCancelEnchant}
+					>
+						<Square className="size-3.5" />
+						Cancel Enchant
+					</Button>
+				) : (
+					bundle.hasWorldYaml && (
+						<Tooltip>
+							<TooltipTrigger render={<span className="inline-flex" />}>
+								<Button
+									size="sm"
+									variant={bundle.hasBundle ? 'outline' : 'default'}
+									disabled={
+										isStartingEnchant ||
+										isOtherEnchanting ||
+										isExternalEnchanting
+									}
+									onClick={onClickEnchant}
+								>
+									{isStartingEnchant ? (
+										<Loader2 className="size-3.5 animate-spin" />
+									) : (
+										<Sparkles className="size-3.5" />
+									)}
+									{bundle.hasBundle ? 'Re-enchant' : 'Enchant'}
+								</Button>
+							</TooltipTrigger>
+							<TooltipContent>
+								{isExternalEnchanting
+									? 'Enchantment is currently running in CLI'
+									: bundle.hasBundle
+										? "Rebuild this world's sites, lore, files, and seed pages"
+										: 'Generate sites, lore, files, and seed pages for this world'}
+							</TooltipContent>
+						</Tooltip>
+					)
+				)}
+				{bundle.hasBundle && (
+					<Button size="sm" variant="outline" onClick={onViewRuns}>
+						Runs
+						<ArrowRight className="size-3.5" />
+					</Button>
+				)}
+			</div>
+		</div>
+	);
+}

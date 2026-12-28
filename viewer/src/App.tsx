@@ -140,12 +140,19 @@ export function App() {
 		);
 	});
 
-	const hasLiveRun =
+	const hasServerLiveRun =
 		activeRun !== null &&
 		activeRun.status !== 'ended' &&
 		activeRun.status !== 'error';
+	const hasLiveRun =
+		hasServerLiveRun || runs.some((r) => !r.liveStatus && Boolean(r.isLocked));
 	const hasLiveEnchant =
-		activeEnchant !== null && activeEnchant.status === 'running';
+		(activeEnchant !== null && activeEnchant.status === 'running') ||
+		worlds.some((w) => !w.isEnchanting && Boolean(w.externalEnchanting));
+	const activeRunWorlds = new Set<string>([
+		...(hasServerLiveRun && activeRun?.world ? [activeRun.world] : []),
+		...runs.filter((r) => r.isLocked && r.world).map((r) => r.world as string),
+	]);
 
 	const openNewRun = (worldName: string | null = null) => {
 		setNewRunInitialValues(worldName ? { world: worldName } : null);
@@ -180,7 +187,7 @@ export function App() {
 						filteredWorlds={filteredWorlds}
 						selectedRunId={selectedRunId}
 						selectedWorldName={selectedWorldName}
-						activeRun={activeRun}
+						activeRunWorlds={activeRunWorlds}
 						hasLiveRun={hasLiveRun}
 						hasLiveEnchant={hasLiveEnchant}
 						search={search}
@@ -253,9 +260,7 @@ export function App() {
 									<BundleView
 										bundle={activeWorld}
 										activeEnchant={activeEnchant}
-										hasActiveRunForWorld={
-											hasLiveRun && activeRun?.world === activeWorld.name
-										}
+										hasActiveRunForWorld={activeRunWorlds.has(activeWorld.name)}
 										onViewRunsForWorld={(worldName) => {
 											setWorldFilter(worldName);
 											setMode('runs');

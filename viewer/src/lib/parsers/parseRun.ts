@@ -294,6 +294,7 @@ export function parseRunTrace(input: {
 	entries: unknown[];
 	worldJson: unknown | null;
 	meta?: RunMeta | null;
+	isLocked?: boolean;
 	hasDisk?: boolean;
 	diskSizeBytes?: number;
 	resumable?: boolean;
@@ -454,6 +455,7 @@ export function parseRunTrace(input: {
 		coldMisses: worldJson?.coldRenders ?? 0,
 		worldState,
 		meta: input.meta ?? null,
+		isLocked: input.isLocked,
 		hasDisk: input.hasDisk,
 		diskSizeBytes: input.diskSizeBytes,
 		resumable: input.resumable,
