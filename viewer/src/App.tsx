@@ -3,13 +3,9 @@ import type React from 'react';
 import { useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Separator } from '@/components/ui/separator';
-import {
-	SidebarInset,
-	SidebarProvider,
-	SidebarTrigger,
-} from '@/components/ui/sidebar';
+import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { AppHeader } from './components/AppHeader.tsx';
 import { AppSidebar } from './components/AppSidebar.tsx';
 import { DeleteRunDialog } from './components/dialogs/DeleteRunDialog.tsx';
 import {
@@ -210,18 +206,13 @@ export function App() {
 					/>
 
 					<SidebarInset className="min-w-0 h-full overflow-hidden flex flex-col">
-						<header className="h-12 shrink-0 border-b px-4 flex items-center gap-2 bg-background/85 backdrop-blur-sm wonderland-header-rule">
-							<SidebarTrigger />
-							<Separator
-								orientation="vertical"
-								className="h-4 data-vertical:self-center"
-							/>
-							<span className="font-serif text-base font-semibold tracking-tight text-foreground truncate">
-								{mode === 'runs'
+						<AppHeader
+							title={
+								mode === 'runs'
 									? (activeTrace?.world ?? selectedRunId ?? 'Runs')
-									: (activeWorld?.name ?? selectedWorldName ?? 'Worlds')}
-							</span>
-						</header>
+									: (activeWorld?.name ?? selectedWorldName ?? 'Worlds')
+							}
+						/>
 
 						<div className="flex-1 min-h-0 overflow-hidden flex flex-col">
 							{activeError && (

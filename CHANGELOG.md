@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add a "Star on GitHub" link button to the viewer header bar.
 - Support nested `$HOME` subdirectories, dotfiles, empty directories (trailing `/`), and Pi agent customization (`.pi/agent/AGENTS.md`, `skills/`, `extensions/`, `$HOME/AGENTS.md`) while protecting `.pi/agent/models.json` and `.pi/sessions/`.
 
 ### Fixed
