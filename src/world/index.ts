@@ -5,6 +5,7 @@ import { createLogger, sanitizeLogUrl } from '../logger.ts';
 import { matchesAnyDomain, normalizeWorldUrl } from './bundle.ts';
 import { createAugmenter } from './runtime/augment.ts';
 import { Clock } from './runtime/clock.ts';
+import { MutationLock } from './runtime/lock.ts';
 import { createRenderer } from './runtime/renderer.ts';
 import {
 	addDiscoveredWorldHosts,
@@ -243,6 +244,7 @@ export function createWorld(
 	const worldHosts = collectInitialWorldHosts(bundle, sitesByHost);
 	const pendingGets = new Map<string, Promise<WorldResponse | undefined>>();
 	const mutationEpoch = new Map<string, number>();
+	const mutationLock = new MutationLock();
 	const staticCache = new Map<string, WorldResponse>();
 	const seenInRun = new Set<string>();
 	if (options?.resume) {
@@ -334,6 +336,7 @@ export function createWorld(
 
 			let response: WorldResponse | undefined;
 			if (isGet) {
+				await mutationLock.waitForMutations();
 				let work = pendingGets.get(href);
 				if (!work) {
 					const created = executeWorldRequest(rt, req, href).finally(() => {
@@ -347,7 +350,9 @@ export function createWorld(
 				response = await work;
 				if (response) seenInRun.add(href);
 			} else {
-				response = await executeWorldRequest(rt, req, href);
+				response = await mutationLock.runMutation(() =>
+					executeWorldRequest(rt, req, href),
+				);
 			}
 
 			if (!response) return undefined;
