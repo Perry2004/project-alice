@@ -146,3 +146,15 @@ ALICE_MODEL=<model> ALICE_WORLD_MODEL=<model> pnpm prompt --world <name> --think
 - **贡献：** 欢迎提交 PR、新世界设定与问题反馈，详见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
 - **联系：** 可通过 [GitHub Issues](https://github.com/Perry2004/project-alice/issues) 或 [GitHub Discussions](https://github.com/Perry2004/project-alice/discussions) 交流联系。
 - **协议：** 基于 [MIT 许可证](../LICENSE) 开源。
+
+<br />
+
+---
+
+<a href="https://www.star-history.com/?repos=Perry2004%2Fproject-alice&type=date&legend=top-left">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=Perry2004/project-alice&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=Perry2004/project-alice&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=Perry2004/project-alice&type=date&legend=top-left" />
+ </picture>
+</a>
