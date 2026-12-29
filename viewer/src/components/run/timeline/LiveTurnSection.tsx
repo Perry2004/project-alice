@@ -74,7 +74,7 @@ function LiveThinkingBlock({
 			<TraceCollapsibleTrigger>
 				<TraceLine>
 					<TraceIcon>
-						<Brain />
+						<Brain className="text-wonderland-indigo" strokeWidth={1.75} />
 					</TraceIcon>
 					<TraceTitle>
 						{isStreaming ? 'Thinking...' : 'Thought'}
@@ -167,10 +167,13 @@ export function LiveTurnSection({
 			{!hideUserPrompt && liveTurn.userPrompt && (
 				<div className="space-y-2">
 					<div className="flex items-center gap-2 text-xs font-mono text-muted-foreground">
-						<User className="size-3.5 text-foreground" />
+						<User
+							className="size-3.5 text-wonderland-indigo"
+							strokeWidth={1.75}
+						/>
 						<span className="font-semibold text-foreground">User</span>
 					</div>
-					<Card className="border-primary/20 bg-muted/40">
+					<Card className="border-primary/20 bg-secondary/45 dark:bg-secondary/35">
 						<CardContent>
 							<p className="text-sm leading-relaxed whitespace-pre-wrap">
 								{liveTurn.userPrompt}
@@ -182,7 +185,10 @@ export function LiveTurnSection({
 
 			{isWorking && (
 				<div className="flex items-center gap-2 text-xs font-mono text-muted-foreground">
-					<Loader2 className="size-3.5 animate-spin text-foreground" />
+					<Loader2
+						className="size-3.5 animate-spin text-wonderland-indigo"
+						strokeWidth={1.75}
+					/>
 					<span className="font-semibold text-foreground">
 						{liveState.status === 'booting'
 							? 'Booting VM...'
@@ -248,7 +254,10 @@ export function LiveTurnSection({
 								<div className="min-w-0 w-full">
 									<TraceLine>
 										<TraceIcon>
-											<Loader2 className="animate-spin" />
+											<Loader2
+												className="animate-spin text-wonderland-indigo"
+												strokeWidth={1.75}
+											/>
 										</TraceIcon>
 										<TraceTitle className="font-mono text-xs min-w-0 truncate">
 											<span className="font-medium text-foreground">
@@ -285,7 +294,7 @@ export function LiveTurnSection({
 					<div className="min-w-0 w-full">
 						<TraceLine status="error">
 							<TraceIcon>
-								<RotateCw className="animate-spin" />
+								<RotateCw className="animate-spin" strokeWidth={1.75} />
 							</TraceIcon>
 							<TraceTitle className="font-mono text-xs min-w-0 truncate">
 								Retrying ({liveTurn.retry.attempt}

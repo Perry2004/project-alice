@@ -112,14 +112,16 @@ export function AppSidebar({
 }: AppSidebarProps) {
 	return (
 		<Sidebar collapsible="offcanvas">
-			<SidebarHeader className="gap-3 p-4 border-b">
+			<SidebarHeader className="gap-3 p-4 border-b wonderland-header-rule">
 				<div className="flex items-center justify-between gap-2">
 					<div className="flex items-center gap-2.5 min-w-0">
-						<div className="size-7 rounded-md bg-primary text-primary-foreground flex items-center justify-center font-mono text-xs font-semibold shrink-0">
-							A
-						</div>
+						<img
+							src="/favicon.png"
+							alt="Project ALICE"
+							className="size-8 object-contain shrink-0 drop-shadow-[0_1px_2px_rgba(49,46,129,0.16)] dark:drop-shadow-[0_1px_4px_rgba(229,181,92,0.3)]"
+						/>
 						<div className="min-w-0">
-							<div className="text-sm font-semibold tracking-tight leading-none truncate">
+							<div className="font-serif text-[16px] font-semibold tracking-tight text-primary leading-none truncate">
 								Project ALICE
 							</div>
 						</div>
@@ -133,10 +135,11 @@ export function AppSidebar({
 										size="icon-sm"
 										onClick={onOpenSettings}
 										aria-label="Settings"
+										className="text-muted-foreground hover:text-primary"
 									/>
 								}
 							>
-								<Settings className="size-4" />
+								<Settings className="size-4" strokeWidth={1.75} />
 							</TooltipTrigger>
 							<TooltipContent>Settings</TooltipContent>
 						</Tooltip>
@@ -148,11 +151,13 @@ export function AppSidebar({
 										size="icon-sm"
 										onClick={onReload}
 										aria-label="Refresh"
+										className="text-muted-foreground hover:text-primary"
 									/>
 								}
 							>
 								<RefreshCw
 									className={cn('size-4', listLoading && 'animate-spin')}
+									strokeWidth={1.75}
 								/>
 							</TooltipTrigger>
 							<TooltipContent>Refresh</TooltipContent>
@@ -165,15 +170,16 @@ export function AppSidebar({
 										size="icon-sm"
 										onClick={onCycleTheme}
 										aria-label={`Theme: ${theme}. Switch to ${nextTheme} mode`}
+										className="text-muted-foreground hover:text-wonderland-gold"
 									/>
 								}
 							>
 								{theme === 'system' ? (
-									<Monitor className="size-4" />
+									<Monitor className="size-4" strokeWidth={1.75} />
 								) : theme === 'dark' ? (
-									<Moon className="size-4" />
+									<Moon className="size-4" strokeWidth={1.75} />
 								) : (
-									<Sun className="size-4" />
+									<Sun className="size-4" strokeWidth={1.75} />
 								)}
 							</TooltipTrigger>
 							<TooltipContent>
@@ -190,7 +196,13 @@ export function AppSidebar({
 				<Tabs value={mode} onValueChange={(v) => onModeChange(v as AppMode)}>
 					<TabsList className="w-full grid grid-cols-2">
 						<TabsTrigger value="runs" className="gap-1.5">
-							<Terminal className="size-3.5" />
+							<Terminal
+								className={cn(
+									'size-3.5',
+									mode === 'runs' && 'text-wonderland-teal',
+								)}
+								strokeWidth={1.75}
+							/>
 							Runs
 							{hasLiveRun && (
 								<span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
@@ -200,7 +212,13 @@ export function AppSidebar({
 							</span>
 						</TabsTrigger>
 						<TabsTrigger value="worlds" className="gap-1.5">
-							<Globe className="size-3.5" />
+							<Globe
+								className={cn(
+									'size-3.5',
+									mode === 'worlds' && 'text-wonderland-gold',
+								)}
+								strokeWidth={1.75}
+							/>
 							Worlds
 							{hasLiveEnchant && (
 								<span className="size-1.5 rounded-full bg-amber-500 animate-pulse" />
@@ -214,18 +232,21 @@ export function AppSidebar({
 
 				{mode === 'runs' ? (
 					<Button size="sm" className="w-full" onClick={onNewRun}>
-						<Plus className="size-4" />
+						<Plus className="size-4" strokeWidth={1.75} />
 						New Run
 					</Button>
 				) : (
 					<Button size="sm" className="w-full" onClick={onNewWorld}>
-						<Plus className="size-4" />
+						<Plus className="size-4" strokeWidth={1.75} />
 						New World
 					</Button>
 				)}
 
 				<div className="relative">
-					<Search className="size-4 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+					<Search
+						className="size-4 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+						strokeWidth={1.75}
+					/>
 					<Input
 						value={search}
 						onChange={(e) => onSearchChange(e.target.value)}
@@ -242,7 +263,7 @@ export function AppSidebar({
 							className="absolute right-1.5 inset-y-0 my-auto"
 							aria-label="Clear search"
 						>
-							<X className="size-3.5" />
+							<X className="size-3.5" strokeWidth={1.75} />
 						</Button>
 					)}
 				</div>
@@ -262,7 +283,10 @@ export function AppSidebar({
 								className="w-full min-w-0 text-xs"
 								aria-label="Filter runs by world"
 							>
-								<Layers className="size-3.5 text-muted-foreground shrink-0" />
+								<Layers
+									className="size-3.5 text-wonderland-gold shrink-0"
+									strokeWidth={1.75}
+								/>
 								<SelectValue className="truncate">
 									{worldFilter ? (
 										<span className="truncate font-mono">{worldFilter}</span>
@@ -295,7 +319,7 @@ export function AppSidebar({
 								aria-label="Clear world filter"
 								title="Clear world filter"
 							>
-								<X className="size-3.5" />
+								<X className="size-3.5" strokeWidth={1.75} />
 							</Button>
 						)}
 					</div>
@@ -374,7 +398,10 @@ export function AppSidebar({
 																className="flex items-center gap-1 text-[11px] font-mono text-muted-foreground min-w-0"
 																title={run.model}
 															>
-																<Cpu className="size-3 shrink-0 opacity-70" />
+																<Cpu
+																	className="size-3 shrink-0 text-wonderland-indigo/75"
+																	strokeWidth={1.75}
+																/>
 																<span className="truncate">{run.model}</span>
 															</div>
 														)}
@@ -396,7 +423,7 @@ export function AppSidebar({
 															title="Delete run"
 															className="absolute right-1.5 inset-y-0 my-auto opacity-0 group-hover/run:opacity-100 focus:opacity-100 text-muted-foreground hover:text-destructive bg-sidebar/80"
 														>
-															<Trash2 className="size-3.5" />
+															<Trash2 className="size-3.5" strokeWidth={1.75} />
 														</Button>
 													)}
 												</SidebarMenuItem>
@@ -473,7 +500,7 @@ export function AppSidebar({
 														title="Delete world"
 														className="absolute right-1.5 inset-y-0 my-auto opacity-0 group-hover/world:opacity-100 focus:opacity-100 text-muted-foreground hover:text-destructive bg-sidebar/80"
 													>
-														<Trash2 className="size-3.5" />
+														<Trash2 className="size-3.5" strokeWidth={1.75} />
 													</Button>
 												)}
 											</SidebarMenuItem>

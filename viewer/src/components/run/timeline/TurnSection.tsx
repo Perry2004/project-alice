@@ -102,7 +102,18 @@ export function TurnSection({
 
 	return (
 		<section className="space-y-3">
-			{showDivider && <Separator className="mb-6" />}
+			{showDivider && (
+				<div className="mb-6 flex items-center gap-3">
+					<Separator className="flex-1 bg-gradient-to-r from-transparent via-border to-wonderland-gold/35" />
+					<span
+						className="text-[10px] leading-none text-wonderland-gold/75 select-none"
+						aria-hidden
+					>
+						✦
+					</span>
+					<Separator className="flex-1 bg-gradient-to-l from-transparent via-border to-wonderland-gold/35" />
+				</div>
+			)}
 			<div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
 				<div className="flex flex-wrap items-center gap-2">
 					<span className="font-semibold text-foreground">
@@ -154,7 +165,7 @@ export function TurnSection({
 			<Trace className="gap-2.5">
 				{failed && (
 					<Alert variant="destructive">
-						<AlertCircle />
+						<AlertCircle strokeWidth={1.75} />
 						<AlertDescription>
 							{formatErrorMessage(turn.errorMessage)}
 						</AlertDescription>

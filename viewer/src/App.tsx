@@ -210,13 +210,13 @@ export function App() {
 					/>
 
 					<SidebarInset className="min-w-0 h-full overflow-hidden flex flex-col">
-						<header className="h-12 shrink-0 border-b px-4 flex items-center gap-2 bg-background">
+						<header className="h-12 shrink-0 border-b px-4 flex items-center gap-2 bg-background/85 backdrop-blur-sm wonderland-header-rule">
 							<SidebarTrigger />
 							<Separator
 								orientation="vertical"
 								className="h-4 data-vertical:self-center"
 							/>
-							<span className="text-sm text-muted-foreground font-mono truncate">
+							<span className="font-serif text-base font-semibold tracking-tight text-foreground truncate">
 								{mode === 'runs'
 									? (activeTrace?.world ?? selectedRunId ?? 'Runs')
 									: (activeWorld?.name ?? selectedWorldName ?? 'Worlds')}
@@ -227,7 +227,7 @@ export function App() {
 							{activeError && (
 								<div className="shrink-0 max-w-4xl w-full mx-auto px-6 pt-4">
 									<Alert variant="destructive">
-										<AlertCircle className="size-4" />
+										<AlertCircle className="size-4" strokeWidth={1.75} />
 										<AlertDescription>{activeError}</AlertDescription>
 									</Alert>
 								</div>
@@ -236,7 +236,10 @@ export function App() {
 							<div className="flex-1 min-h-0 overflow-hidden">
 								{detailLoading ? (
 									<div className="h-full flex items-center justify-center text-sm text-muted-foreground gap-2">
-										<Loader2 className="size-4 animate-spin" />
+										<Loader2
+											className="size-4 animate-spin text-wonderland-indigo"
+											strokeWidth={1.75}
+										/>
 										<span>Loading...</span>
 									</div>
 								) : mode === 'runs' && activeTrace ? (
@@ -277,20 +280,39 @@ export function App() {
 										onWorldUpdated={handleWorldUpdated}
 									/>
 								) : (
-									<div className="h-full flex flex-col items-center justify-center p-8 text-center text-muted-foreground gap-4">
-										<p className="text-sm">
-											{mode === 'runs'
-												? 'Select a run or start a new one.'
-												: 'Select a world or create a new one.'}
-										</p>
+									<div className="h-full flex flex-col items-center justify-center p-8 text-center text-muted-foreground gap-5">
+										<div className="flex flex-col items-center gap-3">
+											<img
+												src="/favicon.png"
+												alt="Project ALICE"
+												className="size-16 object-contain drop-shadow-[0_4px_14px_rgba(198,139,36,0.24)] dark:drop-shadow-[0_4px_18px_rgba(229,181,92,0.32)]"
+											/>
+											<div className="flex items-center gap-2.5 text-wonderland-gold/80">
+												<span className="h-px w-10 bg-gradient-to-r from-transparent to-wonderland-gold/50" />
+												<span className="text-xs select-none" aria-hidden>
+													✦
+												</span>
+												<span className="h-px w-10 bg-gradient-to-l from-transparent to-wonderland-gold/50" />
+											</div>
+											<h2 className="font-serif text-2xl font-semibold tracking-tight text-foreground">
+												{mode === 'runs'
+													? 'Through the Looking-Glass'
+													: 'Wonderland Archives'}
+											</h2>
+											<p className="text-sm max-w-xs leading-relaxed">
+												{mode === 'runs'
+													? 'Select a run from the ledger or begin a new expedition.'
+													: 'Select a world to inspect or conjure a new one.'}
+											</p>
+										</div>
 										{mode === 'runs' ? (
 											<Button onClick={() => openNewRun(worldFilter)}>
-												<Plus className="size-4" />
+												<Plus className="size-4" strokeWidth={1.75} />
 												New Run
 											</Button>
 										) : (
 											<Button onClick={() => setWorldEditorMode('create')}>
-												<Plus className="size-4" />
+												<Plus className="size-4" strokeWidth={1.75} />
 												New World
 											</Button>
 										)}

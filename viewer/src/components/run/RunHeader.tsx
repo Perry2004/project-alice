@@ -99,7 +99,7 @@ export function RunHeader({
 			: liveState?.model) || trace.model;
 
 	return (
-		<div className="sticky top-0 z-20 border-b border-border/60 bg-background/85 backdrop-blur-md">
+		<div className="sticky top-0 z-20 border-b border-border/60 bg-background/85 backdrop-blur-md wonderland-header-rule">
 			<div className="max-w-4xl mx-auto px-6 py-2 flex flex-wrap items-center justify-between gap-2">
 				<div className="flex flex-wrap items-center gap-2 min-w-0">
 					{trace.world ? (
@@ -110,12 +110,16 @@ export function RunHeader({
 								if (trace.world) onOpenBundle(trace.world);
 							}}
 							title={`Open ${trace.world}`}
+							className="font-serif text-[14px] font-semibold tracking-tight"
 						>
-							<Layers className="size-3.5 text-muted-foreground" />
+							<Layers
+								className="size-3.5 text-wonderland-gold"
+								strokeWidth={1.75}
+							/>
 							{trace.world}
 						</Button>
 					) : (
-						<h1 className="text-base font-semibold">Run</h1>
+						<h1 className="font-serif text-base font-semibold">Run</h1>
 					)}
 					{modelName && modelName !== 'unknown' && (
 						<Tooltip>
@@ -127,7 +131,10 @@ export function RunHeader({
 									/>
 								}
 							>
-								<Cpu className="size-3 text-muted-foreground shrink-0" />
+								<Cpu
+									className="size-3 text-wonderland-indigo/80 shrink-0"
+									strokeWidth={1.75}
+								/>
 								<span className="truncate">{modelName}</span>
 							</TooltipTrigger>
 							<TooltipContent className="font-mono text-xs">
@@ -147,7 +154,10 @@ export function RunHeader({
 										/>
 									}
 								>
-									<Pause className="size-3 text-blue-500 animate-pulse" />
+									<Pause
+										className="size-3 text-wonderland-indigo animate-pulse"
+										strokeWidth={1.75}
+									/>
 									VM paused
 								</TooltipTrigger>
 								<TooltipContent>
@@ -193,9 +203,12 @@ export function RunHeader({
 								onClick={onEndSession}
 							>
 								{isEndingSession ? (
-									<Loader2 className="size-3.5 animate-spin" />
+									<Loader2
+										className="size-3.5 animate-spin"
+										strokeWidth={1.75}
+									/>
 								) : (
-									<Power className="size-3.5" />
+									<Power className="size-3.5" strokeWidth={1.75} />
 								)}
 								End Session
 							</Button>
@@ -210,7 +223,7 @@ export function RunHeader({
 										disabled={resumeReason !== null}
 										onClick={onOpenResume}
 									>
-										<Play className="size-3.5" />
+										<Play className="size-3.5" strokeWidth={1.75} />
 										Resume
 									</Button>
 								</TooltipTrigger>
@@ -221,7 +234,7 @@ export function RunHeader({
 							<Tooltip>
 								<TooltipTrigger render={<span className="inline-flex" />}>
 									<Button size="sm" variant="outline" onClick={onRerun}>
-										<RotateCcw className="size-3.5" />
+										<RotateCcw className="size-3.5" strokeWidth={1.75} />
 										Re-run
 									</Button>
 								</TooltipTrigger>
@@ -240,7 +253,7 @@ export function RunHeader({
 											aria-label="Free VM disk"
 											className="text-muted-foreground hover:text-foreground"
 										>
-											<HardDrive className="size-3.5" />
+											<HardDrive className="size-3.5" strokeWidth={1.75} />
 										</Button>
 									</TooltipTrigger>
 									<TooltipContent>
@@ -264,7 +277,7 @@ export function RunHeader({
 								/>
 							}
 						>
-							<Info className="size-3.5" />
+							<Info className="size-3.5" strokeWidth={1.75} />
 						</TooltipTrigger>
 						<TooltipContent>Run details</TooltipContent>
 					</Tooltip>
@@ -278,7 +291,7 @@ export function RunHeader({
 								aria-label="Delete run"
 								className="text-muted-foreground hover:text-destructive"
 							>
-								<Trash2 className="size-3.5" />
+								<Trash2 className="size-3.5" strokeWidth={1.75} />
 							</Button>
 						</TooltipTrigger>
 						<TooltipContent>
@@ -324,9 +337,15 @@ export function RunHeaderMeta({
 						{formatPremise(worldPremise)}
 					</span>
 					{premiseExpanded ? (
-						<ChevronUp className="size-3.5 shrink-0 mt-0.5 text-muted-foreground/70 group-hover:text-foreground" />
+						<ChevronUp
+							className="size-3.5 shrink-0 mt-0.5 text-muted-foreground/70 group-hover:text-foreground"
+							strokeWidth={1.75}
+						/>
 					) : (
-						<ChevronDown className="size-3.5 shrink-0 mt-0.5 text-muted-foreground/70 group-hover:text-foreground" />
+						<ChevronDown
+							className="size-3.5 shrink-0 mt-0.5 text-muted-foreground/70 group-hover:text-foreground"
+							strokeWidth={1.75}
+						/>
 					)}
 				</button>
 			)}
