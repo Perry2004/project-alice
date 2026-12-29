@@ -59,6 +59,12 @@ pnpm install && pnpm start
 
 可直接在 Web UI 中配置 API 密钥、管理世界并启动运行，也可使用下方 CLI。
 
+**或者直接交给你的 AI Agent 自动配置**（[配置指南](agent-setup.md)）：
+
+```text
+阅读 https://raw.githubusercontent.com/Perry2004/project-alice/main/docs/agent-setup.md 并帮我配置好 Project ALICE。
+```
+
 <details>
 <summary>CLI 用法</summary>
 
