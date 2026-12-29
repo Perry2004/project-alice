@@ -8,6 +8,7 @@ import {
 	defaultBundlePath,
 	findWorldYamlPath,
 	loadWorldSource,
+	WORLD_SLUG_RE,
 } from '../../world/bundle.ts';
 import { acquireEnchantLock } from '../../world/enchant/index.ts';
 import { WorldSourceSchema } from '../../world/schema.ts';
@@ -34,8 +35,6 @@ const StartEnchantSchema = z.object({
 	thinking: z.enum(THINKING_LEVELS).optional(),
 	force: z.boolean().optional(),
 });
-
-const WORLD_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 const CreateWorldSchema = z.object({
 	name: z

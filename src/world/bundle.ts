@@ -16,7 +16,11 @@ export function hashSource(raw: string): string {
 	return createHash('sha256').update(raw, 'utf8').digest('hex');
 }
 
+export const WORLD_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
 function slugifyName(raw: string): string {
+	// An accepted world slug is already an ID: "mars-" and "mars" must not share a bundle.
+	if (WORLD_SLUG_RE.test(raw)) return raw;
 	const slug = raw
 		.toLowerCase()
 		.replace(/[^a-z0-9._-]+/g, '-')
