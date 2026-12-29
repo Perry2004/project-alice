@@ -15,6 +15,21 @@ import {
 } from '@/lib/utils';
 import { formatBytes } from './FreeDiskDialog.tsx';
 
+function InfoField({
+	label,
+	value,
+}: {
+	label: string;
+	value: string | number;
+}) {
+	return (
+		<div className="min-w-0">
+			<dt className="text-muted-foreground">{label}</dt>
+			<dd className="font-mono mt-0.5 wrap-anywhere">{value}</dd>
+		</div>
+	);
+}
+
 export function RunInfoDialog({
 	open,
 	onOpenChange,
@@ -26,23 +41,25 @@ export function RunInfoDialog({
 	trace: RunTrace;
 	worldPremise?: string;
 }) {
+	const vm = trace.meta?.vm;
+
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
-				<DialogHeader>
+				<DialogHeader className="min-w-0">
 					<DialogTitle>Run Details</DialogTitle>
-					<DialogDescription className="font-mono text-xs break-all">
+					<DialogDescription className="font-mono text-xs wrap-anywhere">
 						{trace.id}
 					</DialogDescription>
 				</DialogHeader>
 
 				{worldPremise && (
 					<>
-						<div className="space-y-1.5 text-sm">
+						<div className="min-w-0 space-y-1.5 text-sm">
 							<div className="text-xs font-medium text-muted-foreground">
 								World Premise
 							</div>
-							<p className="leading-relaxed text-foreground whitespace-pre-line">
+							<p className="leading-relaxed text-foreground whitespace-pre-line wrap-anywhere">
 								{formatPremise(worldPremise)}
 							</p>
 						</div>
@@ -50,72 +67,61 @@ export function RunInfoDialog({
 					</>
 				)}
 
-				<dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-xs">
-					<div>
-						<dt className="text-muted-foreground">World</dt>
-						<dd className="font-mono mt-0.5">{trace.world ?? 'Unknown'}</dd>
-					</div>
-					<div>
-						<dt className="text-muted-foreground">Model</dt>
-						<dd className="font-mono mt-0.5 break-all">{trace.model}</dd>
-					</div>
-					<div>
-						<dt className="text-muted-foreground">Thinking</dt>
-						<dd className="font-mono mt-0.5">{trace.thinkingLevel}</dd>
-					</div>
-					<div>
-						<dt className="text-muted-foreground">Guest Clock</dt>
-						<dd className="font-mono mt-0.5">
-							{formatIsoShort(trace.guestClock)}
-						</dd>
-					</div>
-					<div>
-						<dt className="text-muted-foreground">Duration</dt>
-						<dd className="font-mono mt-0.5">
-							{formatDuration(trace.guestDurationMs)}
-						</dd>
-					</div>
-					<div>
-						<dt className="text-muted-foreground">Tool Calls</dt>
-						<dd className="font-mono mt-0.5">{trace.toolCallCount}</dd>
-					</div>
-					<div>
-						<dt className="text-muted-foreground">Total Tokens</dt>
-						<dd className="font-mono mt-0.5">
-							{formatNumber(trace.totalTokens)}
-						</dd>
-					</div>
-					<div>
-						<dt className="text-muted-foreground">Reasoning Tokens</dt>
-						<dd className="font-mono mt-0.5">
-							{formatNumber(trace.reasoningTokens)}
-						</dd>
-					</div>
-					<div>
-						<dt className="text-muted-foreground">Turns</dt>
-						<dd className="font-mono mt-0.5">{trace.turns.length}</dd>
-					</div>
-					<div>
-						<dt className="text-muted-foreground">World Pages</dt>
-						<dd className="font-mono mt-0.5">
-							{trace.worldState?.pages.length ?? 0}
-						</dd>
-					</div>
-					<div>
-						<dt className="text-muted-foreground">VM Disk</dt>
-						<dd className="font-mono mt-0.5">
-							{trace.hasDisk
+				<dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-xs min-w-0">
+					<InfoField label="World" value={trace.world ?? 'Unknown'} />
+					<InfoField label="Model" value={trace.model} />
+					<InfoField label="Thinking" value={trace.thinkingLevel} />
+					<InfoField
+						label="Guest Clock"
+						value={formatIsoShort(trace.guestClock)}
+					/>
+					<InfoField
+						label="Duration"
+						value={formatDuration(trace.guestDurationMs)}
+					/>
+					<InfoField label="Tool Calls" value={trace.toolCallCount} />
+					<InfoField
+						label="Total Tokens"
+						value={formatNumber(trace.totalTokens)}
+					/>
+					<InfoField
+						label="Reasoning Tokens"
+						value={formatNumber(trace.reasoningTokens)}
+					/>
+					<InfoField label="Turns" value={trace.turns.length} />
+					<InfoField
+						label="World Pages"
+						value={trace.worldState?.pages.length ?? 0}
+					/>
+					<InfoField
+						label="VM Disk"
+						value={
+							trace.hasDisk
 								? formatBytes(trace.diskSizeBytes ?? 0)
-								: 'Not saved'}
-						</dd>
-					</div>
+								: 'Not saved'
+						}
+					/>
 					{trace.meta && (trace.meta.resumeCount ?? 0) > 0 && (
-						<div>
-							<dt className="text-muted-foreground">Resumes</dt>
-							<dd className="font-mono mt-0.5">{trace.meta.resumeCount}</dd>
-						</div>
+						<InfoField label="Resumes" value={trace.meta.resumeCount ?? 0} />
 					)}
 				</dl>
+
+				{vm && (
+					<>
+						<Separator />
+						<div className="min-w-0 space-y-2.5">
+							<div className="text-xs font-medium text-muted-foreground">
+								VM Environment
+							</div>
+							<dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-xs min-w-0">
+								<InfoField label="Guest User" value={vm.username} />
+								<InfoField label="Hostname" value={vm.hostname} />
+								<InfoField label="VM Model Alias" value={vm.modelAlias} />
+								<InfoField label="Inference URL" value={vm.inferenceUrl} />
+							</dl>
+						</div>
+					</>
+				)}
 			</DialogContent>
 		</Dialog>
 	);
