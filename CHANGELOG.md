@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Support nested `$HOME` subdirectories, dotfiles, empty directories (trailing `/`), and Pi agent customization (`.pi/agent/AGENTS.md`, `skills/`, `extensions/`, `$HOME/AGENTS.md`) while protecting `.pi/agent/models.json` and `.pi/sessions/`.
 
+### Changed
+
+- Preserve trailing hyphens in world IDs so `mars-` and `mars` use separate bundles, traces, and checkpoints (#35). Re-enchant worlds with trailing hyphens to generate their new files.
+
 ### Fixed
 
 - Keep Pi configuration directories private when seeding custom instructions and distinguish populated directories from empty ones in the viewer.
