@@ -56,7 +56,9 @@ export function BundleHeader({
 	return (
 		<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
 			<div className="flex flex-wrap items-center gap-2 min-w-0">
-				<h1 className="text-xl font-semibold tracking-tight">{bundle.title}</h1>
+				<h1 className="font-serif text-2xl font-semibold tracking-tight">
+					{bundle.title}
+				</h1>
 				<WorldStatusBadge
 					hasBundle={bundle.hasBundle}
 					auditStatus={bundle.auditStatus}
@@ -82,7 +84,7 @@ export function BundleHeader({
 							/>
 						}
 					>
-						<Info className="size-3.5" />
+						<Info className="size-3.5" strokeWidth={1.75} />
 					</TooltipTrigger>
 					<TooltipContent>World details & premise</TooltipContent>
 				</Tooltip>
@@ -95,7 +97,7 @@ export function BundleHeader({
 							onClick={onEditWorld}
 							aria-label="Edit world"
 						>
-							<Pencil className="size-3.5" />
+							<Pencil className="size-3.5" strokeWidth={1.75} />
 						</Button>
 					</TooltipTrigger>
 					<TooltipContent>
@@ -116,7 +118,7 @@ export function BundleHeader({
 							aria-label="Delete world"
 							className="text-muted-foreground hover:text-destructive"
 						>
-							<Trash2 className="size-3.5" />
+							<Trash2 className="size-3.5" strokeWidth={1.75} />
 						</Button>
 					</TooltipTrigger>
 					<TooltipContent>
@@ -131,7 +133,7 @@ export function BundleHeader({
 				</Tooltip>
 				{bundle.hasBundle && (
 					<Button size="sm" onClick={onStartRun}>
-						<Play className="size-3.5" />
+						<Play className="size-3.5" strokeWidth={1.75} />
 						Start Run
 					</Button>
 				)}
@@ -142,7 +144,7 @@ export function BundleHeader({
 						disabled={isCancellingEnchant}
 						onClick={onCancelEnchant}
 					>
-						<Square className="size-3.5" />
+						<Square className="size-3.5" strokeWidth={1.75} />
 						Cancel Enchant
 					</Button>
 				) : (
@@ -160,9 +162,19 @@ export function BundleHeader({
 									onClick={onClickEnchant}
 								>
 									{isStartingEnchant ? (
-										<Loader2 className="size-3.5 animate-spin" />
+										<Loader2
+											className="size-3.5 animate-spin"
+											strokeWidth={1.75}
+										/>
 									) : (
-										<Sparkles className="size-3.5" />
+										<Sparkles
+											className={
+												bundle.hasBundle
+													? 'size-3.5 text-wonderland-gold'
+													: 'size-3.5'
+											}
+											strokeWidth={1.75}
+										/>
 									)}
 									{bundle.hasBundle ? 'Re-enchant' : 'Enchant'}
 								</Button>
@@ -180,7 +192,7 @@ export function BundleHeader({
 				{bundle.hasBundle && (
 					<Button size="sm" variant="outline" onClick={onViewRuns}>
 						Runs
-						<ArrowRight className="size-3.5" />
+						<ArrowRight className="size-3.5" strokeWidth={1.75} />
 					</Button>
 				)}
 			</div>

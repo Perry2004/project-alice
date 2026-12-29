@@ -224,23 +224,32 @@ export function BundleView({
 									{formatPremise(bundle.premise)}
 								</span>
 								{premiseExpanded ? (
-									<ChevronUp className="size-3.5 shrink-0 mt-1 text-muted-foreground/70 group-hover:text-foreground" />
+									<ChevronUp
+										className="size-3.5 shrink-0 mt-1 text-muted-foreground/70 group-hover:text-foreground"
+										strokeWidth={1.75}
+									/>
 								) : (
-									<ChevronDown className="size-3.5 shrink-0 mt-1 text-muted-foreground/70 group-hover:text-foreground" />
+									<ChevronDown
+										className="size-3.5 shrink-0 mt-1 text-muted-foreground/70 group-hover:text-foreground"
+										strokeWidth={1.75}
+									/>
 								)}
 							</button>
 						)}
 
 						{enchantError && (
 							<Alert variant="destructive">
-								<AlertCircle className="size-4" />
+								<AlertCircle className="size-4" strokeWidth={1.75} />
 								<AlertDescription>{enchantError}</AlertDescription>
 							</Alert>
 						)}
 
 						{!bundle.hasBundle && !isAnyEnchantingThis && (
 							<Alert>
-								<Sparkles className="size-4" />
+								<Sparkles
+									className="size-4 text-wonderland-gold"
+									strokeWidth={1.75}
+								/>
 								<AlertDescription>
 									Not enchanted yet. Click <strong>Enchant</strong> above to
 									generate this world's sites, lore, and files.
@@ -261,7 +270,10 @@ export function BundleView({
 							{renderTabTrigger(
 								'seed-pages',
 								<>
-									<Globe className="size-4" />
+									<Globe
+										className="size-4 text-wonderland-teal"
+										strokeWidth={1.75}
+									/>
 									Seed Pages
 									<Badge variant="secondary" className="font-mono">
 										{bundle.seedPages.length}
@@ -271,7 +283,10 @@ export function BundleView({
 							{renderTabTrigger(
 								'home-files',
 								<>
-									<FolderOpen className="size-4" />
+									<FolderOpen
+										className="size-4 text-wonderland-gold"
+										strokeWidth={1.75}
+									/>
 									Home Files
 									<Badge variant="secondary" className="font-mono">
 										{bundle.homeFiles.length}
@@ -281,7 +296,10 @@ export function BundleView({
 							{renderTabTrigger(
 								'lore',
 								<>
-									<BookOpen className="size-4" />
+									<BookOpen
+										className="size-4 text-wonderland-indigo"
+										strokeWidth={1.75}
+									/>
 									Lore
 									<Badge variant="secondary" className="font-mono">
 										{bundle.lore.length}
@@ -291,7 +309,10 @@ export function BundleView({
 							{renderTabTrigger(
 								'enchant-trace',
 								<>
-									<Sparkles className="size-4" />
+									<Sparkles
+										className="size-4 text-wonderland-gold"
+										strokeWidth={1.75}
+									/>
 									Enchant Trace
 									{bundle.enchantTrace && (
 										<Badge variant="secondary" className="font-mono">
@@ -303,7 +324,7 @@ export function BundleView({
 							{renderTabTrigger(
 								'raw-yaml',
 								<>
-									<FileCode2 className="size-4" />
+									<FileCode2 className="size-4" strokeWidth={1.75} />
 									Raw
 								</>,
 							)}
@@ -334,7 +355,10 @@ export function BundleView({
 								<EnchantView trace={bundle.enchantTrace} live={liveEnchant} />
 							) : (
 								<Alert>
-									<Sparkles className="size-4" />
+									<Sparkles
+										className="size-4 text-wonderland-gold"
+										strokeWidth={1.75}
+									/>
 									<AlertDescription>No enchant trace yet.</AlertDescription>
 								</Alert>
 							)}
@@ -375,7 +399,7 @@ export function BundleView({
 					title="Scroll to bottom"
 					className="absolute bottom-4 right-6 z-20 rounded-full border shadow-md"
 				>
-					<ArrowDown className="size-4" />
+					<ArrowDown className="size-4" strokeWidth={1.75} />
 				</Button>
 			)}
 		</div>

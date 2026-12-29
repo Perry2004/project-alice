@@ -161,7 +161,10 @@ export function RunTimeline({
 									variant="secondary"
 									className="gap-1.5 px-2.5 py-1 font-mono text-xs font-medium"
 								>
-									<FastForward className="size-3.5 text-primary" />
+									<FastForward
+										className="size-3.5 text-wonderland-gold"
+										strokeWidth={1.75}
+									/>
 									<span>{formatDeltaDuration(jump.deltaMs)}</span>
 									<span className="text-muted-foreground">→</span>
 									<span>{formatUtcTimestamp(jump.to)}</span>
@@ -183,9 +186,23 @@ export function RunTimeline({
 					const { message } = item;
 					return (
 						<section key={message.id} className="space-y-3">
-							{itemIdx > 0 && <Separator className="mb-6" />}
+							{itemIdx > 0 && (
+								<div className="mb-6 flex items-center gap-3">
+									<Separator className="flex-1 bg-gradient-to-r from-transparent via-border to-wonderland-gold/35" />
+									<span
+										className="text-[10px] leading-none text-wonderland-gold/75 select-none"
+										aria-hidden
+									>
+										✦
+									</span>
+									<Separator className="flex-1 bg-gradient-to-l from-transparent via-border to-wonderland-gold/35" />
+								</div>
+							)}
 							<div className="flex flex-wrap items-center gap-2 text-xs font-mono text-muted-foreground">
-								<User className="size-3.5 text-foreground" />
+								<User
+									className="size-3.5 text-wonderland-indigo"
+									strokeWidth={1.75}
+								/>
 								<span className="font-semibold text-foreground">
 									User {message.index}
 								</span>
@@ -193,7 +210,7 @@ export function RunTimeline({
 									<span>{formatTimeOnly(message.timestamp)}</span>
 								)}
 							</div>
-							<Card className="border-primary/20 bg-muted/40">
+							<Card className="border-primary/20 bg-secondary/45 dark:bg-secondary/35">
 								<CardContent className="space-y-3">
 									{message.text && (
 										<p className="text-sm leading-relaxed whitespace-pre-wrap">
@@ -232,7 +249,10 @@ export function RunTimeline({
 				visibleTimeline.length === 0 &&
 				!hasLiveContent && (
 					<Alert>
-						<Sparkles className="size-4" />
+						<Sparkles
+							className="size-4 text-wonderland-gold"
+							strokeWidth={1.75}
+						/>
 						<AlertDescription>
 							VM ready. Send a prompt below to start.
 						</AlertDescription>

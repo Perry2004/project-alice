@@ -31,7 +31,7 @@ export function ThinkingSection({
 		return (
 			<TraceLine>
 				<TraceIcon>
-					<Brain />
+					<Brain className="text-wonderland-indigo" strokeWidth={1.75} />
 				</TraceIcon>
 				<TraceTitle>Thinking (not captured)</TraceTitle>
 				{block.reasoningTokens > 0 && (
@@ -48,7 +48,7 @@ export function ThinkingSection({
 			<TraceCollapsibleTrigger>
 				<TraceLine>
 					<TraceIcon>
-						<Brain />
+						<Brain className="text-wonderland-indigo" strokeWidth={1.75} />
 					</TraceIcon>
 					<TraceTitle>
 						Thought

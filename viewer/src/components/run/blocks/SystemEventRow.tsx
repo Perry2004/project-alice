@@ -83,19 +83,30 @@ function resolveIcon(
 	action?: DecisionAction,
 	source?: DecisionSource,
 ) {
-	if (running) return <Loader2 className="animate-spin" />;
-	if (source === 'cache' || source === 'static') return <Database />;
+	if (running) {
+		return (
+			<Loader2
+				className="animate-spin text-wonderland-indigo"
+				strokeWidth={1.75}
+			/>
+		);
+	}
+	if (source === 'cache' || source === 'static') {
+		return <Database className="text-wonderland-teal" strokeWidth={1.75} />;
+	}
 	switch (action) {
 		case 'unreachable':
-			return <ShieldBan />;
+			return <ShieldBan strokeWidth={1.75} />;
 		case 'not_found':
-			return <FileX2 />;
+			return <FileX2 strokeWidth={1.75} />;
 		case 'generate':
-			return <Sparkles />;
+			return <Sparkles className="text-wonderland-gold" strokeWidth={1.75} />;
 		case 'augment':
-			return <WandSparkles />;
+			return (
+				<WandSparkles className="text-wonderland-gold" strokeWidth={1.75} />
+			);
 		default:
-			return <Globe />;
+			return <Globe className="text-wonderland-teal" strokeWidth={1.75} />;
 	}
 }
 

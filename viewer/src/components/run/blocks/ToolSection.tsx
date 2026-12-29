@@ -91,7 +91,11 @@ export function ToolSection({
 			<TraceCollapsibleTrigger>
 				<TraceLine status={isError ? 'error' : undefined}>
 					<TraceIcon>
-						{block.name === 'bash' ? <Terminal /> : <FileCode />}
+						{block.name === 'bash' ? (
+							<Terminal className="text-wonderland-teal" strokeWidth={1.75} />
+						) : (
+							<FileCode className="text-wonderland-teal" strokeWidth={1.75} />
+						)}
 					</TraceIcon>
 					<TraceTitle className="font-mono text-xs">
 						<span className="font-medium text-foreground">{block.name}</span>
@@ -145,11 +149,11 @@ export function ToolSection({
 								>
 									<TabsList>
 										<TabsTrigger value="rendered">
-											<Eye className="size-3.5" />
+											<Eye className="size-3.5" strokeWidth={1.75} />
 											Rendered
 										</TabsTrigger>
 										<TabsTrigger value="raw">
-											<Code2 className="size-3.5" />
+											<Code2 className="size-3.5" strokeWidth={1.75} />
 											Raw
 										</TabsTrigger>
 									</TabsList>

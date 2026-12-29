@@ -27,7 +27,10 @@ export function RunPausedPill({
 						<div className="pointer-events-auto flex items-center gap-2 min-w-0 max-w-md rounded-full border bg-background/95 backdrop-blur px-3.5 py-1.5 text-xs shadow-md cursor-default" />
 					}
 				>
-					<Pause className="size-3.5 shrink-0 text-blue-500 animate-pulse" />
+					<Pause
+						className="size-3.5 shrink-0 text-wonderland-indigo animate-pulse"
+						strokeWidth={1.75}
+					/>
 					<span className="truncate font-mono text-foreground">
 						{detail ?? 'VM paused'}
 					</span>
@@ -157,7 +160,13 @@ export function RunTabsHeader({
 		<div className="flex flex-wrap items-center justify-between gap-2">
 			<TabsList>
 				<TabsTrigger value="trace">
-					<Sparkles className="size-4" />
+					<Sparkles
+						className={cn(
+							'size-4',
+							effectiveTab === 'trace' && 'text-wonderland-gold',
+						)}
+						strokeWidth={1.75}
+					/>
 					Trace
 					<Badge variant="secondary" className="font-mono">
 						{turnsCount}
@@ -167,7 +176,7 @@ export function RunTabsHeader({
 					<Tooltip>
 						<TooltipTrigger render={<span className="inline-flex" />}>
 							<TabsTrigger value="world-pages" disabled>
-								<Globe className="size-4" />
+								<Globe className="size-4" strokeWidth={1.75} />
 								World Pages
 								<Badge variant="secondary" className="font-mono">
 									0
@@ -180,7 +189,13 @@ export function RunTabsHeader({
 					</Tooltip>
 				) : (
 					<TabsTrigger value="world-pages">
-						<Globe className="size-4" />
+						<Globe
+							className={cn(
+								'size-4',
+								effectiveTab === 'world-pages' && 'text-wonderland-teal',
+							)}
+							strokeWidth={1.75}
+						/>
 						World Pages
 						<Badge variant="secondary" className="font-mono">
 							{worldPagesCount}
