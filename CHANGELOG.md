@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Keep Pi configuration directories private when seeding custom instructions and distinguish populated directories from empty ones in the viewer.
+- Carry rounded seconds into the next minute or hour in the viewer instead of displaying durations like `1m 60s` (#37).
 
 ## [0.1.2] - 2026-12-29
 
