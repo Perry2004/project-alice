@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Support nested `$HOME` subdirectories, dotfiles, empty directories (trailing `/`), and Pi agent customization (`.pi/agent/AGENTS.md`, `skills/`, `extensions/`, `$HOME/AGENTS.md`) while protecting `.pi/agent/models.json` and `.pi/sessions/`.
+
+### Fixed
+
+- Keep Pi configuration directories private when seeding custom instructions and distinguish populated directories from empty ones in the viewer.
+
 ## [0.1.2] - 2026-12-29
 
 ### Added
