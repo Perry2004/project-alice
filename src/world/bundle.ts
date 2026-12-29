@@ -113,10 +113,9 @@ export function resolveWorldLocation(
 			`Multiple worlds found (${available.join(', ')}). Specify --world <name-or-path>.`,
 		);
 	}
-	return {
-		worldPath: resolve(worldsDir, 'examples', 'after-the-purge', 'world.yaml'),
-		worldName: 'after-the-purge',
-	};
+	throw Error(
+		`No worlds found under "${worldsDir}". Create a world under worlds/custom/<name>/world.yaml or specify --world <path>.`,
+	);
 }
 
 export function defaultBundlePath(worldName: string): string {
