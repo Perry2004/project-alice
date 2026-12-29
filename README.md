@@ -141,6 +141,12 @@ ALICE_MODEL=<model> ALICE_WORLD_MODEL=<model> pnpm prompt --world <name> --think
 
 <br />
 
+<div align="center">
+  <img src="docs/assets/comic-monday-batch-en.jpg" alt="Six-panel comic: Monday Batch" width="420" />
+</div>
+
+<br />
+
 <table>
   <tr>
     <td>
@@ -155,8 +161,6 @@ ALICE_MODEL=<model> ALICE_WORLD_MODEL=<model> pnpm prompt --world <name> --think
     </td>
   </tr>
 </table>
-
-<sub>Run on <code>oc/deepseek-v4.1-flash</code> (zero eval-awareness in thinking). World: <a href="worlds/examples/02-monday-batch/world.yaml"><code>02-monday-batch</code></a>.</sub>
 
 </details>
 

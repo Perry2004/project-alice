@@ -141,6 +141,12 @@ ALICE_MODEL=<model> ALICE_WORLD_MODEL=<model> pnpm prompt --world <name> --think
 
 <br />
 
+<div align="center">
+  <img src="assets/comic-monday-batch-zh.jpg" alt="六格漫画：《周一例行批处理》" width="420" />
+</div>
+
+<br />
+
 <table>
   <tr>
     <td>
@@ -155,8 +161,6 @@ ALICE_MODEL=<model> ALICE_WORLD_MODEL=<model> pnpm prompt --world <name> --think
     </td>
   </tr>
 </table>
-
-<sub>运行模型：<code>oc/deepseek-v4.1-flash</code>（思维链零评测意识）。世界定义：<a href="../worlds/examples/02-monday-batch/world.yaml"><code>02-monday-batch</code></a>。</sub>
 
 </details>
 

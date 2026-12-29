@@ -7,14 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-29
+
 ### Added
 
-- Add a "Star on GitHub" link button to the viewer header bar.
-- Support nested `$HOME` subdirectories, dotfiles, empty directories (trailing `/`), and Pi agent customization (`.pi/agent/AGENTS.md`, `skills/`, `extensions/`, `$HOME/AGENTS.md`) while protecting `.pi/agent/models.json` and `.pi/sessions/`.
-
-### Fixed
-
-- Keep Pi configuration directories private when seeding custom instructions and distinguish populated directories from empty ones in the viewer.
+- Added nested home directory and Pi agent configuration support.
+- Added an AI agent setup guide.
+- Added `02-monday-batch` example world.
+- Added a "Star on GitHub" link to the viewer header.
 
 ## [0.1.2] - 2026-12-29
 
