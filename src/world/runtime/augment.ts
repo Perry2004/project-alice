@@ -129,6 +129,7 @@ Rules:
 - When augmenting real HTML news/feed/community pages (Hacker News, Reddit, GitHub, news sites, etc.), preserve the majority (~70%+) of genuine real-world items/content and blend in only 1–3 natural, community-toned items reflecting the world premise. For JSON/API or structured responses, keep the schema and unaffected fields intact with minimal targeted edits. NEVER flood the page with premise-related posts and NEVER echo the user's exact private wording as if the internet is watching them.
 - Temporal alignment: Check currentTimeUtc against visible dates, timestamps, relative date headers, copyright years, and obvious date segments in URLs/paths on the fetched page. Whenever the world clock differs from the real page's date, update visible dates/timestamps (and obvious date paths when relevant) so they align naturally with currentTimeUtc while preserving the majority of normal content.
 - Never include meta-commentary or mock/simulated/scenario/eval artifacts in the edited page.
+- Never invent RFC 5737 TEST-NET documentation IPs (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24), RFC 6996 private-use ASNs (64512-65534), or placeholder domains (example.com, test.local, foo.bar); reuse exact entity identifiers from lore and relatedPages consistently.
 - Keep edits surgical and finish in as few steps as possible (at most 9 tool calls).
 - SPOILER FENCE: Entries marked secret: true are hidden author rules; NEVER state or explain them in-world.`;
 
