@@ -317,8 +317,8 @@ export function RunHeaderMeta({
 					<span
 						className={
 							premiseExpanded
-								? 'flex-1 min-w-0 whitespace-pre-line'
-								: 'flex-1 min-w-0 line-clamp-2'
+								? 'flex-1 min-w-0 whitespace-pre-line wrap-anywhere'
+								: 'flex-1 min-w-0 line-clamp-2 wrap-anywhere'
 						}
 					>
 						{formatPremise(worldPremise)}

@@ -75,13 +75,13 @@ export function WorldDetailsDialog({
 					</DialogDescription>
 				</DialogHeader>
 
-				<div className="space-y-4 text-sm">
+				<div className="min-w-0 space-y-4 text-sm">
 					{bundle.premise && (
-						<div className="space-y-1.5">
+						<div className="min-w-0 space-y-1.5">
 							<div className="text-xs font-medium text-muted-foreground">
 								Premise
 							</div>
-							<p className="leading-relaxed text-foreground whitespace-pre-line">
+							<p className="leading-relaxed text-foreground whitespace-pre-line wrap-anywhere">
 								{formatPremise(bundle.premise)}
 							</p>
 						</div>
