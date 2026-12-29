@@ -176,6 +176,13 @@ export interface CheckpointSummary {
 	checkpointAuditPass: number | null;
 }
 
+export interface RunVmMeta {
+	username: string;
+	hostname: string;
+	inferenceUrl: string;
+	modelAlias: string;
+}
+
 export interface RunMeta {
 	version: 1;
 	runId: string;
@@ -188,6 +195,7 @@ export interface RunMeta {
 	worldModel: string;
 	decisionModel: string;
 	thinking: ThinkingLevel;
+	vm?: RunVmMeta;
 	createdAt: string;
 	endedAt?: string;
 	lastWorldClockMs?: number;
