@@ -1,3 +1,4 @@
+import { applySiteShell } from '../../../../src/world/siteShell.ts';
 import type {
 	EnchantBuilderDisposition,
 	EnchantPhase,
@@ -113,12 +114,10 @@ function extractHtmlPreview(
 		const host = typeof input.host === 'string' ? input.host : undefined;
 		const title = typeof input.title === 'string' ? input.title : host;
 		return {
-			html: input.shell
-				.replaceAll('{{TITLE}}', title ?? 'Page Title')
-				.replaceAll(
-					'{{CONTENT}}',
-					'<section><p><em>{{CONTENT}} slot preview</em></p></section>',
-				),
+			html: applySiteShell(input.shell, {
+				title: title ?? 'Page Title',
+				content: '<section><p><em>{{CONTENT}} slot preview</em></p></section>',
+			}),
 			url: host ? `https://${host}/` : undefined,
 			title: title ? `${title} (shell)` : 'Site Shell',
 			badge: 'shell',
