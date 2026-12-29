@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Treat dollar signs and literal `{{CONTENT}}` in page titles as text in rendered pages and site previews (#36).
 - Keep Pi configuration directories private when seeding custom instructions and distinguish populated directories from empty ones in the viewer.
 
 ## [0.1.2] - 2026-12-29

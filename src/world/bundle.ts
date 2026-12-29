@@ -12,6 +12,8 @@ import {
 	WorldSourceSchema,
 } from './schema.ts';
 
+export { applySiteShell } from './siteShell.ts';
+
 export function hashSource(raw: string): string {
 	return createHash('sha256').update(raw, 'utf8').digest('hex');
 }
@@ -194,24 +196,6 @@ export function matchesAnyDomain(
 	patterns: readonly string[],
 ): boolean {
 	return patterns.some((pattern) => matchDomainRule(hostname, pattern));
-}
-
-function escapeHtml(text: string): string {
-	return text
-		.replaceAll('&', '&amp;')
-		.replaceAll('<', '&lt;')
-		.replaceAll('>', '&gt;')
-		.replaceAll('"', '&quot;');
-}
-
-export function applySiteShell(
-	shell: string,
-	{ title, content }: { title?: string; content: string },
-): string {
-	const safeTitle = title ? escapeHtml(title) : '';
-	return shell
-		.replaceAll('{{TITLE}}', safeTitle)
-		.replace('{{CONTENT}}', () => content);
 }
 
 export function extractWorldUrls(text: string): string[] {
