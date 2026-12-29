@@ -1,1 +1,2 @@
 - Do not add any test files unless explicitly requested.
+- Update the CHANGELOG.md following the existing conventions. Always keep an "Unreleased" section at the top of the changelog.
