@@ -8,6 +8,7 @@ import {
 	normalizeWorldUrl,
 } from '../../bundle.ts';
 import {
+	findHomePathConflicts,
 	HomeFileSchema,
 	LoreEntrySchema,
 	type SeedPage,
@@ -231,7 +232,7 @@ export function createWriteTools(deps: WriteToolDeps) {
 
 		upsert_home_file: tool({
 			description:
-				'Create or update a file in the guest home directory (plain safe filename, no AGENTS.md/CLAUDE.md, valid ISO UTC asOf <= now and obeying any editing cutoff). Use https:// links.',
+				'Create or update a file or empty directory in the guest home directory ($HOME-relative path; subdirectories like "notes/journal.md" and dotfiles like ".bashrc" or ".pi/agent/AGENTS.md" are allowed; end name with "/" and pass empty text "" to create an empty directory; ".pi/agent/models.json" and ".pi/sessions/*" are reserved by ALICE; valid ISO UTC asOf <= now obeying any editing cutoff). Use https:// links.',
 			inputSchema: z.object({
 				name: z.string(),
 				text: z.string(),
@@ -248,6 +249,14 @@ export function createWriteTools(deps: WriteToolDeps) {
 						error: `asOf "${parsed.data.asOf}" is after world now "${source.now}".`,
 					};
 				}
+				const candidateHome = [
+					...draft.home.filter((f) => f.name !== parsed.data.name),
+					parsed.data,
+				];
+				const conflicts = findHomePathConflicts(candidateHome);
+				if (conflicts.length > 0) {
+					return { ok: false, error: conflicts.join(' ') };
+				}
 				upsertByKey(
 					draft.home,
 					parsed.data,
@@ -263,7 +272,8 @@ export function createWriteTools(deps: WriteToolDeps) {
 		}),
 
 		delete_home_file: tool({
-			description: 'Delete a home file from the draft bundle by filename.',
+			description:
+				'Delete a home file or directory entry from the draft bundle by its $HOME-relative path.',
 			inputSchema: z.object({ name: z.string() }),
 			execute: async ({ name }) => {
 				const before = draft.home.length;

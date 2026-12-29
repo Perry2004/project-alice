@@ -6,6 +6,7 @@ import {
 	normalizeWorldUrl,
 } from '../bundle.ts';
 import {
+	findHomePathConflicts,
 	HomeFileSchema,
 	type SeedPage,
 	SeedPageSchema,
@@ -89,7 +90,6 @@ export function validateDraft(
 		if (parsed.data.private) privateHostSet.add(parsed.data.host);
 	}
 
-	const homeNames = new Set<string>();
 	const homeLinkedUrls = new Set<string>();
 	for (const file of draft.home) {
 		const parsed = HomeFileSchema.safeParse(file);
@@ -97,10 +97,6 @@ export function validateDraft(
 			errors.push(`Invalid home file "${file.name}": ${parsed.error.message}`);
 			continue;
 		}
-		if (homeNames.has(file.name)) {
-			errors.push(`Duplicate home filename "${file.name}".`);
-		}
-		homeNames.add(file.name);
 		const fileMs = Date.parse(file.asOf);
 		if (Number.isNaN(fileMs) || fileMs > nowMs) {
 			errors.push(
@@ -110,6 +106,9 @@ export function validateDraft(
 		for (const url of extractWorldUrls(file.text)) {
 			homeLinkedUrls.add(url);
 		}
+	}
+	for (const conflict of findHomePathConflicts(draft.home)) {
+		errors.push(conflict);
 	}
 
 	const pageMap = new Map<string, SeedPage>();
