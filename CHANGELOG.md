@@ -7,9 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-29
+
 ### Added
 
-- Wonderland viewer theme, logo, self-hosted editorial typography (Fraunces + Plus Jakarta Sans + JetBrains Mono), and harmonized icon styling.
+- Added bilingual READMEs.
+- Changed the UI to a Wonderland viewer theme.
+- Added `01-the-leaked-weights` example world.
+
+### Removed
+
+- Dead hardcoded default world fallback in `src/world/bundle.ts` (#31).
 
 ## [0.1.1] - 2026-12-29
 
