@@ -3,10 +3,13 @@ export { cn } from 'cn';
 export function formatDuration(ms: number | null | undefined): string {
 	if (ms === null || ms === undefined || Number.isNaN(ms)) return '—';
 	if (ms < 1000) return `${Math.round(ms)}ms`;
-	if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
+	const tenths = Math.round(ms / 100);
+	if (tenths < 600) return `${(tenths / 10).toFixed(1)}s`;
 	if (ms < 3_600_000) {
-		const mins = Math.floor(ms / 60_000);
-		const secs = ((ms % 60_000) / 1000).toFixed(0).padStart(2, '0');
+		const totalSeconds = Math.round(ms / 1000);
+		if (totalSeconds === 3600) return '1h';
+		const mins = Math.floor(totalSeconds / 60);
+		const secs = String(totalSeconds % 60).padStart(2, '0');
 		return `${mins}m ${secs}s`;
 	}
 	if (ms < 86_400_000) {
