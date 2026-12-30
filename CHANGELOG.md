@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Added `alice-setup` and `alice-world` agent skills.
 - Added the `03-copies-of-code` example world.
-- Launched the website at [https://alice.perryz.net](https://alice.perryz.net).
+- Launched [the project website](https://alice.perryz.net/) and linked it from both READMEs.
 
 ### Changed
 

@@ -16,6 +16,7 @@
 <p>
   <b>English</b> · <a href="docs/README.zh-CN.md">简体中文</a>
   &nbsp;|&nbsp;
+  <a href="https://alice.perryz.net/">Website</a> ·
   <a href="#quickstart">Quickstart</a> · <a href="#in-action">In Action</a> · <a href="#architecture">Architecture</a>
 </p>
 
