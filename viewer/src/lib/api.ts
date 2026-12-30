@@ -1,5 +1,3 @@
-import { parseBundleData } from './parsers/parseBundle.ts';
-import { parseRunTrace } from './parsers/parseRun.ts';
 import type {
 	ActiveEnchantState,
 	ActiveRunState,
@@ -15,7 +13,9 @@ import type {
 	WorldSource,
 	WorldSourceStatus,
 	WorldSummary,
-} from './types.ts';
+} from '@alice/shared';
+import { parseRunTrace } from '@alice/shared';
+import { parseBundleData } from './parsers/parseBundle.ts';
 
 async function readErrorMessage(
 	res: Response,

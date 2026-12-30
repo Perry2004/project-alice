@@ -1,11 +1,10 @@
-import { useMutation } from '@tanstack/react-query';
-import { AlertCircle, Clock, FastForward, Loader2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import type { ActiveRunState } from '@alice/shared';
+import { formatUtcTimestamp } from '@alice/shared';
+import { Alert, AlertDescription } from '@alice/shared/components/ui/alert';
+import { Badge } from '@alice/shared/components/ui/badge';
+import { Button } from '@alice/shared/components/ui/button';
+import { Input } from '@alice/shared/components/ui/input';
+import { Label } from '@alice/shared/components/ui/label';
 import {
 	Popover,
 	PopoverContent,
@@ -13,16 +12,17 @@ import {
 	PopoverHeader,
 	PopoverTitle,
 	PopoverTrigger,
-} from '@/components/ui/popover';
-import { Textarea } from '@/components/ui/textarea';
+} from '@alice/shared/components/ui/popover';
+import { Textarea } from '@alice/shared/components/ui/textarea';
 import {
 	Tooltip,
 	TooltipContent,
 	TooltipTrigger,
-} from '@/components/ui/tooltip';
+} from '@alice/shared/components/ui/tooltip';
+import { useMutation } from '@tanstack/react-query';
+import { AlertCircle, Clock, FastForward, Loader2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { advanceRunTime } from '@/lib/api';
-import type { ActiveRunState } from '@/lib/types';
-import { formatUtcTimestamp } from '@/lib/utils';
 
 const QUICK_PRESETS = ['+30m', '+2h', '+1d', '+7d'] as const;
 

@@ -1,5 +1,5 @@
-import { FileCode } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import type { EnchantToolCall } from '@alice/shared';
+import { CodeBlock, HtmlPreview } from '@alice/shared';
 import {
 	TraceCollapsible,
 	TraceCollapsibleContent,
@@ -8,10 +8,9 @@ import {
 	TraceIcon,
 	TraceLine,
 	TraceTitle,
-} from '@/components/ui/trace';
-import type { EnchantToolCall } from '@/lib/types';
-import { CodeBlock } from '../CodeBlock.tsx';
-import { HtmlPreview } from '../preview/HtmlPreview.tsx';
+} from '@alice/shared/components/ui/trace';
+import { FileCode } from 'lucide-react';
+import { useEffect, useState } from 'react';
 
 export function EnchantToolRow({
 	call,

@@ -1,10 +1,23 @@
+import type {
+	ActiveRunState,
+	ImageAttachment,
+	PublicAppConfig,
+	RunTrace,
+} from '@alice/shared';
+import {
+	cn,
+	RunPausedPill,
+	RunTabsHeader,
+	WorldPagesPanel,
+	ZoomImageDialog,
+} from '@alice/shared';
+import { Alert, AlertDescription } from '@alice/shared/components/ui/alert';
+import { Button } from '@alice/shared/components/ui/button';
+import { ScrollArea } from '@alice/shared/components/ui/scroll-area';
+import { Tabs, TabsContent } from '@alice/shared/components/ui/tabs';
 import { useMutation } from '@tanstack/react-query';
 import { AlertCircle, ArrowDown } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { useRunStream } from '@/hooks/use-run-stream';
 import { useStickToBottom } from '@/hooks/use-stick-to-bottom';
 import {
@@ -15,23 +28,13 @@ import {
 	sendRunMessage,
 } from '@/lib/api';
 import { type RunTab, useUiStore } from '@/lib/store';
-import type {
-	ActiveRunState,
-	ImageAttachment,
-	PublicAppConfig,
-	RunTrace,
-} from '@/lib/types';
-import { cn } from '@/lib/utils';
 import { FreeDiskDialog } from './dialogs/FreeDiskDialog.tsx';
 import { IdleTimeoutDialog } from './dialogs/IdleTimeoutDialog.tsx';
 import { ResumeRunDialog } from './dialogs/ResumeRunDialog.tsx';
 import { RunInfoDialog } from './dialogs/RunInfoDialog.tsx';
-import { ZoomImageDialog } from './dialogs/ZoomImageDialog.tsx';
 import { RunComposer } from './RunComposer.tsx';
 import { RunHeader, RunHeaderMeta } from './RunHeader.tsx';
-import { RunPausedPill, RunTabsHeader } from './RunViewControls.tsx';
 import { RunTimeline } from './timeline/RunTimeline.tsx';
-import { WorldPagesPanel } from './WorldPagesPanel.tsx';
 
 interface RunViewProps {
 	trace: RunTrace;

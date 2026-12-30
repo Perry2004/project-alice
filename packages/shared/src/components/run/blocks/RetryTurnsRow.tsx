@@ -1,5 +1,11 @@
 import { RotateCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import type { Turn } from '../../../lib/types.ts';
+import {
+	formatDuration,
+	formatErrorMessage,
+	formatTimeOnly,
+} from '../../../lib/utils.ts';
 import {
 	Trace,
 	TraceCollapsible,
@@ -9,13 +15,7 @@ import {
 	TraceIcon,
 	TraceLine,
 	TraceTitle,
-} from '@/components/ui/trace';
-import type { Turn } from '@/lib/types';
-import {
-	formatDuration,
-	formatErrorMessage,
-	formatTimeOnly,
-} from '@/lib/utils';
+} from '../../ui/trace.tsx';
 
 export function RetryTurnsRow({
 	turns,

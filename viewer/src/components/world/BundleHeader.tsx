@@ -1,3 +1,11 @@
+import type { ParsedBundle } from '@alice/shared';
+import { Badge } from '@alice/shared/components/ui/badge';
+import { Button } from '@alice/shared/components/ui/button';
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from '@alice/shared/components/ui/tooltip';
 import {
 	ArrowRight,
 	Info,
@@ -8,14 +16,6 @@ import {
 	Square,
 	Trash2,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from '@/components/ui/tooltip';
-import type { ParsedBundle } from '@/lib/types';
 import { WorldStatusBadge } from './dialogs/WorldDetailsDialog.tsx';
 
 interface BundleHeaderProps {

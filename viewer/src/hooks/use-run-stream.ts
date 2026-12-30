@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import type {
 	ActiveRunState,
 	DecisionAction,
@@ -7,7 +6,8 @@ import type {
 	LiveTurnSnapshot,
 	LiveWorldEvent,
 	WorldActivityStage,
-} from '@/lib/types';
+} from '@alice/shared';
+import { useEffect, useState } from 'react';
 
 export const EMPTY_LIVE_TURN: LiveTurnSnapshot = {
 	userPrompt: null,

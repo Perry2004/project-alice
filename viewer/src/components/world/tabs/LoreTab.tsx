@@ -1,12 +1,17 @@
+import type { ParsedBundle } from '@alice/shared';
+import { MarkdownView } from '@alice/shared';
+import { Alert, AlertDescription } from '@alice/shared/components/ui/alert';
+import { Badge } from '@alice/shared/components/ui/badge';
+import { Button } from '@alice/shared/components/ui/button';
+import {
+	Card,
+	CardContent,
+	CardHeader,
+	CardTitle,
+} from '@alice/shared/components/ui/card';
+import { Input } from '@alice/shared/components/ui/input';
 import { BookOpen, ChevronDown, ChevronUp, Lock, Search } from 'lucide-react';
 import { useState } from 'react';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import type { ParsedBundle } from '@/lib/types';
-import { MarkdownView } from '../../MarkdownView.tsx';
 
 const LORE_PREVIEW_CHARS = 240;
 

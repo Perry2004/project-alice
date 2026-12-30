@@ -1,18 +1,18 @@
 import { Activity, GitBranch, Globe } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import type { RenderedWorldPage, RunTrace } from '../../lib/types.ts';
+import { CodeBlock } from '../CodeBlock.tsx';
+import { HtmlPreview } from '../preview/HtmlPreview.tsx';
+import { Alert, AlertDescription } from '../ui/alert.tsx';
+import { Badge } from '../ui/badge.tsx';
+import { Button } from '../ui/button.tsx';
+import { Card, CardContent, CardHeader, CardTitle } from '../ui/card.tsx';
 import {
 	Dialog,
 	DialogContent,
 	DialogHeader,
 	DialogTitle,
-} from '@/components/ui/dialog';
-import type { RenderedWorldPage, RunTrace } from '@/lib/types';
-import { CodeBlock } from '../CodeBlock.tsx';
-import { HtmlPreview } from '../preview/HtmlPreview.tsx';
+} from '../ui/dialog.tsx';
 
 const ORIGIN_LABELS: Record<RenderedWorldPage['origin'], string> = {
 	seed: 'Seed',

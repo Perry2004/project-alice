@@ -34,7 +34,7 @@
 	},
 	"overrides": [
 		{
-			"includes": ["viewer/src/**/*.tsx"],
+			"includes": ["viewer/src/**/*.tsx", "packages/shared/src/**/*.tsx"],
 			"linter": {
 				"rules": {
 					"complexity": {
@@ -47,7 +47,10 @@
 			}
 		},
 		{
-			"includes": ["viewer/src/components/ui/**"],
+			"includes": [
+				"viewer/src/components/ui/**",
+				"packages/shared/src/components/ui/**"
+			],
 			"linter": {
 				"rules": {
 					"style": { "noExcessiveLinesPerFile": "off" },

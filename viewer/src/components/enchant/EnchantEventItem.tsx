@@ -1,3 +1,25 @@
+import type { EnchantTrace } from '@alice/shared';
+import {
+	formatDuration,
+	formatNumber,
+	formatTimeOnly,
+	MarkdownView,
+} from '@alice/shared';
+import { Alert, AlertDescription } from '@alice/shared/components/ui/alert';
+import { Badge } from '@alice/shared/components/ui/badge';
+import { Card, CardContent } from '@alice/shared/components/ui/card';
+import { Separator } from '@alice/shared/components/ui/separator';
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from '@alice/shared/components/ui/tooltip';
+import {
+	Trace,
+	TraceIcon,
+	TraceLine,
+	TraceTitle,
+} from '@alice/shared/components/ui/trace';
 import {
 	AlertCircle,
 	Archive,
@@ -6,19 +28,6 @@ import {
 	ShieldCheck,
 	Wrench,
 } from 'lucide-react';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
-import { Card, CardContent } from '@/components/ui/card';
-import { Separator } from '@/components/ui/separator';
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from '@/components/ui/tooltip';
-import { Trace, TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace';
-import type { EnchantTrace } from '@/lib/types';
-import { formatDuration, formatNumber, formatTimeOnly } from '@/lib/utils';
-import { MarkdownView } from '../MarkdownView.tsx';
 import { CollapsibleTextRow } from './CollapsibleTextRow.tsx';
 import { EnchantToolRow } from './EnchantToolRow.tsx';
 

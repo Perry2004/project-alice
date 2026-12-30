@@ -9,10 +9,10 @@ import xml from 'highlight.js/lib/languages/xml';
 import yaml from 'highlight.js/lib/languages/yaml';
 import { Check, Copy, WrapText } from 'lucide-react';
 import { type ReactNode, useMemo, useState } from 'react';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Toggle } from '@/components/ui/toggle';
-import { cn } from '@/lib/utils';
+import { cn } from '../lib/utils.ts';
+import { Badge } from './ui/badge.tsx';
+import { Button } from './ui/button.tsx';
+import { Toggle } from './ui/toggle.tsx';
 
 hljs.registerLanguage('bash', bash);
 hljs.registerLanguage('javascript', javascript);

@@ -1,11 +1,10 @@
+import type { ParsedBundle } from '@alice/shared';
+import { CodeBlock, HtmlPreview } from '@alice/shared';
+import { Alert, AlertDescription } from '@alice/shared/components/ui/alert';
+import { Badge } from '@alice/shared/components/ui/badge';
+import { Button } from '@alice/shared/components/ui/button';
+import { Card, CardContent } from '@alice/shared/components/ui/card';
 import { Globe } from 'lucide-react';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import type { ParsedBundle } from '@/lib/types';
-import { CodeBlock } from '../../CodeBlock.tsx';
-import { HtmlPreview } from '../../preview/HtmlPreview.tsx';
 
 export function SeedPagesTab({
 	pages,

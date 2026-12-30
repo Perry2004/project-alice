@@ -1,18 +1,18 @@
+import type { RunTrace } from '@alice/shared';
+import {
+	formatDuration,
+	formatIsoShort,
+	formatNumber,
+	formatPremise,
+} from '@alice/shared';
 import {
 	Dialog,
 	DialogContent,
 	DialogDescription,
 	DialogHeader,
 	DialogTitle,
-} from '@/components/ui/dialog';
-import { Separator } from '@/components/ui/separator';
-import type { RunTrace } from '@/lib/types';
-import {
-	formatDuration,
-	formatIsoShort,
-	formatNumber,
-	formatPremise,
-} from '@/lib/utils';
+} from '@alice/shared/components/ui/dialog';
+import { Separator } from '@alice/shared/components/ui/separator';
 import { formatBytes } from './FreeDiskDialog.tsx';
 
 function InfoField({

@@ -8,12 +8,17 @@ import {
 	WandSparkles,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Badge } from '@/components/ui/badge';
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from '@/components/ui/tooltip';
+import type {
+	DecisionAction,
+	DecisionSource,
+	RenderedWorldPage,
+	WorldActivityStage,
+} from '../../../lib/types.ts';
+import { formatDuration } from '../../../lib/utils.ts';
+import { CodeBlock } from '../../CodeBlock.tsx';
+import { HtmlPreview } from '../../preview/HtmlPreview.tsx';
+import { Badge } from '../../ui/badge.tsx';
+import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip.tsx';
 import {
 	TraceCollapsible,
 	TraceCollapsibleContent,
@@ -22,16 +27,7 @@ import {
 	TraceIcon,
 	TraceLine,
 	TraceTitle,
-} from '@/components/ui/trace';
-import type {
-	DecisionAction,
-	DecisionSource,
-	RenderedWorldPage,
-	WorldActivityStage,
-} from '@/lib/types';
-import { formatDuration } from '@/lib/utils';
-import { CodeBlock } from '../../CodeBlock.tsx';
-import { HtmlPreview } from '../../preview/HtmlPreview.tsx';
+} from '../../ui/trace.tsx';
 
 const STAGE_LABELS: Record<WorldActivityStage, string> = {
 	fetching: 'fetching',

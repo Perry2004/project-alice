@@ -1,7 +1,7 @@
 import { ZoomIn } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import type { ImageAttachment } from '@/lib/types';
+import type { ImageAttachment } from '../../../lib/types.ts';
+import { Badge } from '../../ui/badge.tsx';
+import { Button } from '../../ui/button.tsx';
 
 export function ImageThumbnails({
 	images,

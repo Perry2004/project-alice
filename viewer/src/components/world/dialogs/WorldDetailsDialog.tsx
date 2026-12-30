@@ -1,3 +1,14 @@
+import type { ParsedBundle } from '@alice/shared';
+import { formatIsoShort, formatPremise } from '@alice/shared';
+import { Badge } from '@alice/shared/components/ui/badge';
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogHeader,
+	DialogTitle,
+} from '@alice/shared/components/ui/dialog';
+import { Separator } from '@alice/shared/components/ui/separator';
 import {
 	CircleDashed,
 	Clock,
@@ -7,17 +18,6 @@ import {
 	ShieldAlert,
 	ShieldCheck,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import {
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogHeader,
-	DialogTitle,
-} from '@/components/ui/dialog';
-import { Separator } from '@/components/ui/separator';
-import type { ParsedBundle } from '@/lib/types';
-import { formatIsoShort, formatPremise } from '@/lib/utils';
 
 export function WorldStatusBadge({
 	hasBundle,

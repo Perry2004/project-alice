@@ -1,7 +1,7 @@
+import type { ActiveRunState } from '@alice/shared';
+import { Button } from '@alice/shared/components/ui/button';
+import { Textarea } from '@alice/shared/components/ui/textarea';
 import { Loader2, Send, Square } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Textarea } from '@/components/ui/textarea';
-import type { ActiveRunState } from '@/lib/types';
 
 const COMPOSER_PLACEHOLDER: Record<ActiveRunState['status'], string> = {
 	booting: 'Booting VM...',

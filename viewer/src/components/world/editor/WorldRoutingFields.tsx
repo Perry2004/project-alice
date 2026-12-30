@@ -1,18 +1,18 @@
-import { ChevronDown, ChevronRight } from 'lucide-react';
 import {
 	Collapsible,
 	CollapsibleContent,
 	CollapsibleTrigger,
-} from '@/components/ui/collapsible';
-import { Label } from '@/components/ui/label';
+} from '@alice/shared/components/ui/collapsible';
+import { Label } from '@alice/shared/components/ui/label';
 import {
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-} from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
+} from '@alice/shared/components/ui/select';
+import { Textarea } from '@alice/shared/components/ui/textarea';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { ExternalPolicyChoice, WorldFormState } from './worldFormUtils.ts';
 
 interface WorldRoutingFieldsProps {

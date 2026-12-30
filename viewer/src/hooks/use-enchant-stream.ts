@@ -1,5 +1,5 @@
+import type { ActiveEnchantState, LiveEnchantSnapshot } from '@alice/shared';
 import { useEffect, useState } from 'react';
-import type { ActiveEnchantState, LiveEnchantSnapshot } from '@/lib/types';
 
 const EMPTY_LIVE_ENCHANT: LiveEnchantSnapshot = {
 	thinking: '',

@@ -1,4 +1,4 @@
-import type { DecisionRecord, ToolBlock } from '@/lib/types';
+import type { DecisionRecord, ToolBlock } from '../../../lib/types.ts';
 
 function scorePersistedToolUrlMatch(urlStr: string, tool: ToolBlock): number {
 	const argText =

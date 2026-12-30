@@ -1,15 +1,20 @@
+import type { EnchantTrace, LiveEnchantSnapshot } from '@alice/shared';
+import {
+	cn,
+	formatDuration,
+	formatIsoShort,
+	formatNumber,
+	MarkdownView,
+} from '@alice/shared';
+import { Badge } from '@alice/shared/components/ui/badge';
+import { Button } from '@alice/shared/components/ui/button';
+import { Card, CardContent } from '@alice/shared/components/ui/card';
+import { Label } from '@alice/shared/components/ui/label';
+import { Separator } from '@alice/shared/components/ui/separator';
+import { Switch } from '@alice/shared/components/ui/switch';
+import { Trace } from '@alice/shared/components/ui/trace';
 import { Brain, Clock, Cpu, FileText, Loader2 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import { Label } from '@/components/ui/label';
-import { Separator } from '@/components/ui/separator';
-import { Switch } from '@/components/ui/switch';
-import { Trace } from '@/components/ui/trace';
 import { useUiStore } from '@/lib/store';
-import type { EnchantTrace, LiveEnchantSnapshot } from '@/lib/types';
-import { cn, formatDuration, formatIsoShort, formatNumber } from '@/lib/utils';
-import { MarkdownView } from '../MarkdownView.tsx';
 import { CollapsibleTextRow } from './CollapsibleTextRow.tsx';
 import { EnchantEventItem } from './EnchantEventItem.tsx';
 

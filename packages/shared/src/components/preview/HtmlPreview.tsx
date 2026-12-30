@@ -1,11 +1,11 @@
 import { Code2, Eye, Globe } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { Badge } from '@/components/ui/badge';
-import { Card } from '@/components/ui/card';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { useUiStore } from '@/lib/store';
-import { cn } from '@/lib/utils';
+import { useIsDarkTheme } from '../../hooks/use-dark-theme.ts';
+import { cn } from '../../lib/utils.ts';
 import { CodeBlock } from '../CodeBlock.tsx';
+import { Badge } from '../ui/badge.tsx';
+import { Card } from '../ui/card.tsx';
+import { Tabs, TabsList, TabsTrigger } from '../ui/tabs.tsx';
 import previewBaseCss from './preview-base.css?raw';
 
 interface HtmlPreviewProps {
@@ -68,7 +68,7 @@ export function HtmlPreview({
 	badge,
 }: HtmlPreviewProps) {
 	const [mode, setMode] = useState<'preview' | 'source'>(defaultMode);
-	const isDark = useUiStore((s) => s.resolvedTheme === 'dark');
+	const isDark = useIsDarkTheme();
 	const { srcDoc, textLength } = useMemo(
 		() => preparePreviewDocument(html, isDark),
 		[html, isDark],

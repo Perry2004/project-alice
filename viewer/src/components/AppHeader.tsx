@@ -1,8 +1,8 @@
+import { cn } from '@alice/shared';
+import { buttonVariants } from '@alice/shared/components/ui/button';
+import { Separator } from '@alice/shared/components/ui/separator';
+import { SidebarTrigger } from '@alice/shared/components/ui/sidebar';
 import { Star } from 'lucide-react';
-import { buttonVariants } from '@/components/ui/button';
-import { Separator } from '@/components/ui/separator';
-import { SidebarTrigger } from '@/components/ui/sidebar';
-import { cn } from '@/lib/utils';
 
 const GITHUB_REPO_URL = 'https://github.com/Perry2004/project-alice';
 
