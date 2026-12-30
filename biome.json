@@ -54,6 +54,12 @@
 					"complexity": { "noExcessiveLinesPerFunction": "off" }
 				}
 			}
+		},
+		{
+			"includes": ["skills/**/SKILL.md"],
+			"formatter": {
+				"enabled": false
+			}
 		}
 	],
 	"css": {
