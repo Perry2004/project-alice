@@ -1,28 +1,14 @@
+import type { RunTab, ThemePreference } from '@alice/shared';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
 export type AppMode = 'runs' | 'worlds';
-export type ThemePreference = 'light' | 'dark' | 'system';
-export type ResolvedTheme = 'light' | 'dark';
-export type RunTab = 'trace' | 'world-pages';
 export type WorldTab =
 	'seed-pages' | 'home-files' | 'lore' | 'enchant-trace' | 'raw-yaml';
 export type RawSource = 'bundle' | 'world' | 'enchant';
 
-export function getSystemTheme(): ResolvedTheme {
-	if (typeof window === 'undefined') return 'light';
-	return window.matchMedia('(prefers-color-scheme: dark)').matches
-		? 'dark'
-		: 'light';
-}
-
-export function resolveTheme(pref: ThemePreference): ResolvedTheme {
-	return pref === 'system' ? getSystemTheme() : pref;
-}
-
 interface UiStore {
 	theme: ThemePreference;
-	resolvedTheme: ResolvedTheme;
 	mode: AppMode;
 	selectedRunId: string | null;
 	selectedWorldName: string | null;
@@ -43,7 +29,6 @@ interface UiStore {
 	enchantStickToBottom: boolean;
 
 	setTheme: (theme: ThemePreference) => void;
-	setResolvedTheme: (resolved: ResolvedTheme) => void;
 	setMode: (mode: AppMode) => void;
 	setSelectedRunId: (id: string | null) => void;
 	setSelectedWorldName: (name: string | null) => void;
@@ -68,7 +53,6 @@ export const useUiStore = create<UiStore>()(
 	persist(
 		(set) => ({
 			theme: 'system',
-			resolvedTheme: getSystemTheme(),
 			mode: 'runs',
 			selectedRunId: null,
 			selectedWorldName: null,
@@ -88,8 +72,7 @@ export const useUiStore = create<UiStore>()(
 			enchantExpandAll: null,
 			enchantStickToBottom: true,
 
-			setTheme: (theme) => set({ theme, resolvedTheme: resolveTheme(theme) }),
-			setResolvedTheme: (resolvedTheme) => set({ resolvedTheme }),
+			setTheme: (theme) => set({ theme }),
 			setMode: (mode) => set({ mode }),
 			setSelectedRunId: (selectedRunId) => set({ selectedRunId }),
 			setSelectedWorldName: (selectedWorldName) => set({ selectedWorldName }),
@@ -115,17 +98,8 @@ export const useUiStore = create<UiStore>()(
 		}),
 		{
 			name: 'alice-viewer-ui',
-			partialize: ({
-				resolvedTheme: _,
-				runExpandAll: __,
-				enchantExpandAll: ___,
-				...persisted
-			}) => persisted,
-			onRehydrateStorage: () => (state) => {
-				if (state) {
-					state.setResolvedTheme(resolveTheme(state.theme));
-				}
-			},
+			partialize: ({ runExpandAll: _, enchantExpandAll: __, ...persisted }) =>
+				persisted,
 		},
 	),
 );

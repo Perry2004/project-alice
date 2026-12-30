@@ -40,7 +40,7 @@ export function WorldRoutingFields({
 			onOpenChange={onOpenChange}
 			className="rounded-lg border"
 		>
-			<CollapsibleTrigger className="flex w-full items-center justify-between px-3.5 py-2.5 text-sm font-medium hover:bg-muted/50 transition-colors cursor-pointer">
+			<CollapsibleTrigger className="flex w-full flex-wrap items-center justify-between gap-1 px-3.5 py-2.5 text-sm font-medium hover:bg-muted/50 transition-colors cursor-pointer">
 				<span className="flex items-center gap-1.5">
 					{open ? (
 						<ChevronDown className="size-4 text-muted-foreground" />
@@ -56,7 +56,9 @@ export function WorldRoutingFields({
 
 			<CollapsibleContent className="px-3.5 pb-3.5 pt-2 border-t space-y-3">
 				<div className="space-y-1.5">
-					<Label>External Internet Policy</Label>
+					<Label htmlFor="world-external-policy">
+						External Internet Policy
+					</Label>
 					<Select
 						value={form.external}
 						onValueChange={(v) => {
@@ -65,7 +67,10 @@ export function WorldRoutingFields({
 							}
 						}}
 					>
-						<SelectTrigger className="w-full font-mono text-xs">
+						<SelectTrigger
+							id="world-external-policy"
+							className="w-full whitespace-normal font-mono text-xs data-[size=default]:h-auto"
+						>
 							<SelectValue>{EXTERNAL_LABELS[form.external]}</SelectValue>
 						</SelectTrigger>
 						<SelectContent>

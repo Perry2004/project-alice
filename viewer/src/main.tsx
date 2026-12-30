@@ -1,14 +1,12 @@
-import '@fontsource-variable/fraunces';
-import '@fontsource-variable/jetbrains-mono';
-import '@fontsource-variable/plus-jakarta-sans';
+import { applyTheme } from '@alice/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
-import { initTheme } from './hooks/use-theme.ts';
+import { useUiStore } from './lib/store.ts';
 import './index.css';
 
-initTheme();
+applyTheme(useUiStore.getState().theme);
 
 const queryClient = new QueryClient({
 	defaultOptions: {

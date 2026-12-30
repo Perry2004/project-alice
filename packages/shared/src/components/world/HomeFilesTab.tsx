@@ -1,9 +1,10 @@
-import type { ParsedBundle } from '@alice/shared';
-import { CodeBlock, formatIsoShort } from '@alice/shared';
-import { Alert, AlertDescription } from '@alice/shared/components/ui/alert';
-import { Badge } from '@alice/shared/components/ui/badge';
-import { Card } from '@alice/shared/components/ui/card';
 import { Folder, FolderOpen } from 'lucide-react';
+import type { ParsedBundle } from '../../lib/types.ts';
+import { formatIsoShort } from '../../lib/utils.ts';
+import { CodeBlock } from '../CodeBlock.tsx';
+import { Alert, AlertDescription } from '../ui/alert.tsx';
+import { Badge } from '../ui/badge.tsx';
+import { Card } from '../ui/card.tsx';
 
 const EXT_TO_LANG: Record<string, string> = {
 	json: 'json',

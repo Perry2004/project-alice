@@ -76,8 +76,8 @@ export function formatTimeOnly(iso: string | null | undefined): string {
 export function formatPremise(text: string): string {
 	return text
 		.trim()
-		.split(/\n{2,}/)
-		.map((paragraph) => paragraph.replace(/\s*\n\s*/g, ' ').trim())
+		.split(/\r?\n/)
+		.map((paragraph) => paragraph.trim())
 		.filter(Boolean)
 		.join('\n\n');
 }

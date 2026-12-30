@@ -1,5 +1,11 @@
-import type { ActiveEnchantState, ParsedBundle } from '@alice/shared';
-import { formatPremise } from '@alice/shared';
+import {
+	type ActiveEnchantState,
+	HomeFilesTab,
+	LoreTab,
+	PageBrowser,
+	type ParsedBundle,
+	WorldPremise,
+} from '@alice/shared';
 import { Alert, AlertDescription } from '@alice/shared/components/ui/alert';
 import { Badge } from '@alice/shared/components/ui/badge';
 import { Button } from '@alice/shared/components/ui/button';
@@ -20,8 +26,6 @@ import {
 	AlertCircle,
 	ArrowDown,
 	BookOpen,
-	ChevronDown,
-	ChevronUp,
 	FileCode2,
 	FolderOpen,
 	Globe,
@@ -36,10 +40,7 @@ import { EnchantView } from '../enchant/EnchantView.tsx';
 import { BundleHeader } from './BundleHeader.tsx';
 import { EnchantConfirmDialog } from './dialogs/EnchantConfirmDialog.tsx';
 import { WorldDetailsDialog } from './dialogs/WorldDetailsDialog.tsx';
-import { HomeFilesTab } from './tabs/HomeFilesTab.tsx';
-import { LoreTab } from './tabs/LoreTab.tsx';
 import { RawTab } from './tabs/RawTab.tsx';
-import { SeedPagesTab } from './tabs/SeedPagesTab.tsx';
 
 interface BundleViewProps {
 	bundle: ParsedBundle;
@@ -88,7 +89,6 @@ export function BundleView({
 	const [loreSearch, setLoreSearch] = useState('');
 	const [enchantDialogOpen, setEnchantDialogOpen] = useState(false);
 	const [detailsOpen, setDetailsOpen] = useState(false);
-	const [premiseExpanded, setPremiseExpanded] = useState(false);
 
 	const handleEnchantActivated = useCallback(() => {
 		setActiveTab('enchant-trace');
@@ -110,7 +110,6 @@ export function BundleView({
 	useEffect(() => {
 		setSelectedPageUrl(bundle.seedPages[0]?.url ?? '');
 		setLoreSearch('');
-		setPremiseExpanded(false);
 	}, [bundle.name]);
 
 	const enchantMutation = useMutation({
@@ -187,7 +186,10 @@ export function BundleView({
 	return (
 		<div className="relative h-full">
 			<ScrollArea className="h-full" viewportRef={viewportRef}>
-				<div ref={contentRef} className="max-w-4xl mx-auto px-6 py-8 space-y-6">
+				<div
+					ref={contentRef}
+					className="@container mx-auto max-w-4xl space-y-5 px-4 pt-4 pb-6 sm:px-6"
+				>
 					<div className="space-y-3">
 						<BundleHeader
 							bundle={bundle}
@@ -213,33 +215,7 @@ export function BundleView({
 						/>
 
 						{bundle.premise && (
-							<button
-								type="button"
-								onClick={() => setPremiseExpanded((v) => !v)}
-								aria-expanded={premiseExpanded}
-								className="group flex w-full items-start gap-1.5 text-left text-sm text-muted-foreground leading-relaxed hover:text-foreground transition-colors cursor-pointer"
-							>
-								<span
-									className={
-										premiseExpanded
-											? 'flex-1 min-w-0 whitespace-pre-line wrap-anywhere'
-											: 'flex-1 min-w-0 line-clamp-2 wrap-anywhere'
-									}
-								>
-									{formatPremise(bundle.premise)}
-								</span>
-								{premiseExpanded ? (
-									<ChevronUp
-										className="size-3.5 shrink-0 mt-1 text-muted-foreground/70 group-hover:text-foreground"
-										strokeWidth={1.75}
-									/>
-								) : (
-									<ChevronDown
-										className="size-3.5 shrink-0 mt-1 text-muted-foreground/70 group-hover:text-foreground"
-										strokeWidth={1.75}
-									/>
-								)}
-							</button>
+							<WorldPremise key={bundle.name} premise={bundle.premise} />
 						)}
 
 						{enchantError && (
@@ -270,7 +246,7 @@ export function BundleView({
 					>
 						<TabsList
 							variant="line"
-							className="w-full justify-start border-b border-border px-0 pb-1 gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden **:data-[slot=tabs-trigger]:flex-none"
+							className="alice-world-tabs h-auto w-full flex-wrap justify-start gap-1 border-b border-border px-0 pb-1 **:data-[slot=tabs-trigger]:flex-none"
 						>
 							{renderTabTrigger(
 								'seed-pages',
@@ -336,7 +312,7 @@ export function BundleView({
 						</TabsList>
 
 						<TabsContent value="seed-pages">
-							<SeedPagesTab
+							<PageBrowser
 								pages={bundle.seedPages}
 								selectedUrl={selectedPageUrl}
 								onSelectUrl={setSelectedPageUrl}

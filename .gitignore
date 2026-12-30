@@ -1,6 +1,7 @@
 /.alice/
 /.temp/
 /worlds/custom/
+/web/public/traces/
 .env
 .env.*
 node_modules/

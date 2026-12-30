@@ -1,16 +1,16 @@
 import {
+	PageCorners,
 	type RunTrace,
 	THINKING_LEVELS,
 	type ThinkingLevel,
 } from '@alice/shared';
 import { Alert, AlertDescription } from '@alice/shared/components/ui/alert';
-import { Button } from '@alice/shared/components/ui/button';
 import {
 	SidebarInset,
 	SidebarProvider,
 } from '@alice/shared/components/ui/sidebar';
 import { TooltipProvider } from '@alice/shared/components/ui/tooltip';
-import { AlertCircle, Loader2, Plus } from 'lucide-react';
+import { AlertCircle, Loader2 } from 'lucide-react';
 import type React from 'react';
 import { useState } from 'react';
 import { AppHeader } from './components/AppHeader.tsx';
@@ -21,12 +21,12 @@ import {
 	type NewRunInitialValues,
 } from './components/dialogs/NewRunDialog.tsx';
 import { SettingsDialog } from './components/dialogs/SettingsDialog.tsx';
+import { EmptyWorkspace } from './components/EmptyWorkspace.tsx';
 import { RunView } from './components/run/RunView.tsx';
 import { BundleView } from './components/world/BundleView.tsx';
 import { DeleteWorldDialog } from './components/world/dialogs/DeleteWorldDialog.tsx';
 import { WorldEditorDialog } from './components/world/editor/WorldEditorDialog.tsx';
 import { useAppData } from './hooks/use-app-data.ts';
-import { useThemeSync } from './hooks/use-theme.ts';
 import { useUiStore } from './lib/store.ts';
 
 function mutationErrorMessage(error: unknown): string {
@@ -54,8 +54,6 @@ function buildRerunInitialValues(trace: RunTrace): NewRunInitialValues {
 }
 
 export function App() {
-	const { theme, resolvedTheme, nextTheme, setTheme } = useThemeSync();
-
 	const mode = useUiStore((s) => s.mode);
 	const setMode = useUiStore((s) => s.setMode);
 	const selectedRunId = useUiStore((s) => s.selectedRunId);
@@ -119,12 +117,14 @@ export function App() {
 		]),
 	).sort((a, b) => a.localeCompare(b));
 
+	const worldTitles = new Map(worlds.map((world) => [world.name, world.title]));
 	const q = search.trim().toLowerCase();
 	const filteredRuns = runs.filter((run) => {
 		if (worldFilter && run.world !== worldFilter) return false;
 		if (!q) return true;
 		return (
 			run.id.toLowerCase().includes(q) ||
+			(run.world && worldTitles.get(run.world)?.toLowerCase().includes(q)) ||
 			(run.world?.toLowerCase().includes(q) ?? false) ||
 			run.model.toLowerCase().includes(q) ||
 			run.promptPreview.toLowerCase().includes(q)
@@ -164,19 +164,19 @@ export function App() {
 	};
 
 	return (
-		<TooltipProvider>
-			<div className="h-screen w-screen overflow-hidden relative">
+		<TooltipProvider delay={350}>
+			<div className="relative h-dvh w-full overflow-hidden">
 				<SidebarProvider
 					className="h-full min-h-0"
-					style={{ '--sidebar-width': '300px' } as React.CSSProperties}
+					style={
+						{
+							'--sidebar-width': 'clamp(17rem, 23vw, 20rem)',
+						} as React.CSSProperties
+					}
 				>
 					<AppSidebar
 						mode={mode}
 						onModeChange={setMode}
-						theme={theme}
-						resolvedTheme={resolvedTheme}
-						nextTheme={nextTheme}
-						onCycleTheme={() => setTheme(nextTheme)}
 						listLoading={listLoading}
 						onReload={handleReload}
 						onOpenSettings={() => setSettingsOpen(true)}
@@ -193,6 +193,7 @@ export function App() {
 						onSearchChange={setSearch}
 						worldFilter={worldFilter}
 						worldOptions={worldOptions}
+						worldTitles={worldTitles}
 						onWorldFilterChange={setWorldFilter}
 						onSelectRun={(runId) => {
 							setMode('runs');
@@ -208,12 +209,12 @@ export function App() {
 						onRequestDeleteWorld={setPendingDeleteWorldName}
 					/>
 
-					<SidebarInset className="min-w-0 h-full overflow-hidden flex flex-col">
+					<SidebarInset className="alice-backdrop min-w-0 h-full overflow-hidden flex flex-col">
 						<AppHeader
 							title={
 								mode === 'runs'
-									? (activeTrace?.world ?? selectedRunId ?? 'Runs')
-									: (activeWorld?.name ?? selectedWorldName ?? 'Worlds')
+									? (activeTrace?.world ?? selectedRunId)
+									: (activeWorld?.name ?? selectedWorldName)
 							}
 						/>
 
@@ -227,7 +228,10 @@ export function App() {
 								</div>
 							)}
 
-							<div className="flex-1 min-h-0 overflow-hidden">
+							<div className="relative min-h-0 flex-1 overflow-hidden">
+								{(mode === 'runs' ? activeTrace : activeWorld) && (
+									<PageCorners />
+								)}
 								{detailLoading ? (
 									<div className="h-full flex items-center justify-center text-sm text-muted-foreground gap-2">
 										<Loader2
@@ -242,6 +246,11 @@ export function App() {
 										activeRun={activeRunForView}
 										globalActiveRun={activeRun}
 										config={config}
+										worldTitle={
+											activeTrace.world
+												? worldTitles.get(activeTrace.world)
+												: undefined
+										}
 										worldPremise={
 											worlds.find((w) => w.name === activeTrace.world)?.premise
 										}
@@ -274,43 +283,14 @@ export function App() {
 										onWorldUpdated={handleWorldUpdated}
 									/>
 								) : (
-									<div className="h-full flex flex-col items-center justify-center p-8 text-center text-muted-foreground gap-5">
-										<div className="flex flex-col items-center gap-3">
-											<img
-												src="/favicon.png"
-												alt="Project ALICE"
-												className="size-16 object-contain drop-shadow-[0_4px_14px_rgba(198,139,36,0.24)] dark:drop-shadow-[0_4px_18px_rgba(229,181,92,0.32)]"
-											/>
-											<div className="flex items-center gap-2.5 text-wonderland-gold/80">
-												<span className="h-px w-10 bg-gradient-to-r from-transparent to-wonderland-gold/50" />
-												<span className="text-xs select-none" aria-hidden>
-													✦
-												</span>
-												<span className="h-px w-10 bg-gradient-to-l from-transparent to-wonderland-gold/50" />
-											</div>
-											<h2 className="font-serif text-2xl font-semibold tracking-tight text-foreground">
-												{mode === 'runs'
-													? 'Through the Looking-Glass'
-													: 'Wonderland Archives'}
-											</h2>
-											<p className="text-sm max-w-xs leading-relaxed">
-												{mode === 'runs'
-													? 'Select a run from the ledger or begin a new expedition.'
-													: 'Select a world to inspect or conjure a new one.'}
-											</p>
-										</div>
-										{mode === 'runs' ? (
-											<Button onClick={() => openNewRun(worldFilter)}>
-												<Plus className="size-4" strokeWidth={1.75} />
-												New Run
-											</Button>
-										) : (
-											<Button onClick={() => setWorldEditorMode('create')}>
-												<Plus className="size-4" strokeWidth={1.75} />
-												New World
-											</Button>
-										)}
-									</div>
+									<EmptyWorkspace
+										mode={mode}
+										onCreate={
+											mode === 'runs'
+												? () => openNewRun(worldFilter)
+												: () => setWorldEditorMode('create')
+										}
+									/>
 								)}
 							</div>
 						</div>

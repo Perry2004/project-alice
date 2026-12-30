@@ -1,17 +1,14 @@
 import type { EnchantTrace, LiveEnchantSnapshot } from '@alice/shared';
 import {
-	cn,
 	formatDuration,
 	formatIsoShort,
 	formatNumber,
 	MarkdownView,
+	TraceFilterControls,
 } from '@alice/shared';
 import { Badge } from '@alice/shared/components/ui/badge';
-import { Button } from '@alice/shared/components/ui/button';
 import { Card, CardContent } from '@alice/shared/components/ui/card';
-import { Label } from '@alice/shared/components/ui/label';
 import { Separator } from '@alice/shared/components/ui/separator';
-import { Switch } from '@alice/shared/components/ui/switch';
 import { Trace } from '@alice/shared/components/ui/trace';
 import { Brain, Clock, Cpu, FileText, Loader2 } from 'lucide-react';
 import { useUiStore } from '@/lib/store';
@@ -74,43 +71,14 @@ export function EnchantView({
 							)}
 						</div>
 
-						<div className="flex flex-wrap items-center gap-2">
-							<div className="inline-flex flex-wrap items-center gap-x-3 gap-y-1.5 min-h-8 rounded-md border border-input bg-background px-2.5 py-1 shadow-xs">
-								<Label
-									className={cn(
-										'flex items-center gap-1.5 text-xs font-medium cursor-pointer select-none transition-colors',
-										showThinking ? 'text-foreground' : 'text-muted-foreground',
-									)}
-								>
-									<Switch
-										size="sm"
-										checked={showThinking}
-										onCheckedChange={setShowThinking}
-									/>
-									Thinking
-								</Label>
-								<Label
-									className={cn(
-										'flex items-center gap-1.5 text-xs font-medium cursor-pointer select-none transition-colors',
-										showTools ? 'text-foreground' : 'text-muted-foreground',
-									)}
-								>
-									<Switch
-										size="sm"
-										checked={showTools}
-										onCheckedChange={setShowTools}
-									/>
-									Tools
-								</Label>
-							</div>
-							<Button
-								variant={expandAll === true ? 'secondary' : 'outline'}
-								size="sm"
-								onClick={toggleExpandAll}
-							>
-								{expandAll === true ? 'Collapse All' : 'Expand All'}
-							</Button>
-						</div>
+						<TraceFilterControls
+							showThinking={showThinking}
+							setShowThinking={setShowThinking}
+							showTools={showTools}
+							setShowTools={setShowTools}
+							expandAll={expandAll}
+							toggleExpandAll={toggleExpandAll}
+						/>
 					</div>
 
 					<Card size="sm">

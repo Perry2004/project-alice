@@ -1,4 +1,5 @@
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, Check, Link2 } from 'lucide-react';
+import { useState } from 'react';
 import type {
 	DecisionRecord,
 	ImageAttachment,
@@ -7,6 +8,7 @@ import type {
 	Turn,
 } from '../../../lib/types.ts';
 import {
+	cn,
 	formatDuration,
 	formatErrorMessage,
 	formatNumber,
@@ -15,14 +17,15 @@ import {
 import { MarkdownView } from '../../MarkdownView.tsx';
 import { Alert, AlertDescription } from '../../ui/alert.tsx';
 import { Badge } from '../../ui/badge.tsx';
+import { Button } from '../../ui/button.tsx';
 import { Card, CardContent } from '../../ui/card.tsx';
-import { Separator } from '../../ui/separator.tsx';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip.tsx';
 import { Trace } from '../../ui/trace.tsx';
 import { ImageThumbnails } from '../blocks/ImageThumbnails.tsx';
 import { SystemEventRow } from '../blocks/SystemEventRow.tsx';
 import { ThinkingSection } from '../blocks/ThinkingSection.tsx';
 import { ToolSection } from '../blocks/ToolSection.tsx';
+import { TurnDivider } from './Prompt.tsx';
 import { mapTurnDecisionsToTools } from './runDecisionMapping.ts';
 
 type WorldPage = NonNullable<RunTrace['worldState']>['pages'][number];
@@ -69,6 +72,11 @@ interface TurnSectionProps {
 	timing?: { guestMs: number; realMs: number; pausedMs: number };
 	pagesByUrl: Map<string, WorldPage>;
 	onZoomImage: (img: ImageAttachment) => void;
+	anchorId?: string;
+	highlighted?: boolean;
+	showAnchorLink?: boolean;
+	getStepUrl?: (turnIndex: number) => string;
+	onSelectStep?: (turnIndex: number) => void;
 }
 
 export function TurnSection({
@@ -82,7 +90,14 @@ export function TurnSection({
 	timing,
 	pagesByUrl,
 	onZoomImage,
+	anchorId,
+	highlighted = false,
+	showAnchorLink = false,
+	getStepUrl,
+	onSelectStep,
 }: TurnSectionProps) {
+	const [copiedLink, setCopiedLink] = useState(false);
+	const effectiveExpanded = highlighted ? true : forceExpanded;
 	const visibleBlocks = turn.blocks.filter((b) => {
 		if (b.type === 'thinking' && !showThinking) return false;
 		if (b.type === 'tool' && !showTools) return false;
@@ -96,26 +111,63 @@ export function TurnSection({
 	const trailingDecisions = showTools ? unmappedDecisions : turnDecisions;
 	const failed = turn.stopReason === 'error' || turn.stopReason === 'aborted';
 
+	async function handleCopyAnchor() {
+		if (!anchorId || typeof window === 'undefined') return;
+		const url = getStepUrl
+			? getStepUrl(turn.index)
+			: `${window.location.origin}${window.location.pathname}#${anchorId}`;
+		try {
+			await navigator.clipboard.writeText(url);
+		} catch {
+			// clipboard unavailable
+		}
+		if (onSelectStep) {
+			onSelectStep(turn.index);
+		} else {
+			window.history.replaceState(null, '', `#${anchorId}`);
+		}
+		setCopiedLink(true);
+		setTimeout(() => setCopiedLink(false), 1500);
+	}
+
 	return (
-		<section className="space-y-3">
-			{showDivider && (
-				<div className="mb-6 flex items-center gap-3">
-					<Separator className="flex-1 bg-gradient-to-r from-transparent via-border to-wonderland-gold/35" />
-					<span
-						className="text-[10px] leading-none text-wonderland-gold/75 select-none"
-						aria-hidden
-					>
-						✦
-					</span>
-					<Separator className="flex-1 bg-gradient-to-l from-transparent via-border to-wonderland-gold/35" />
-				</div>
+		<section
+			id={anchorId}
+			className={cn(
+				'space-y-3 scroll-mt-24 transition-all duration-300',
+				highlighted &&
+					'rounded-xl bg-wonderland-gold/8 ring-1 ring-wonderland-gold/55 p-4 -mx-4 shadow-sm',
 			)}
+		>
+			{showDivider && !highlighted && <TurnDivider />}
 			<div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
 				<div className="flex flex-wrap items-center gap-2">
-					<span className="font-semibold text-foreground">
+					<span className="font-serif text-base font-semibold text-foreground">
 						Turn {turn.index}
 					</span>
 					{turn.timestamp && <span>{formatTimeOnly(turn.timestamp)}</span>}
+					{showAnchorLink && anchorId && (
+						<Button
+							type="button"
+							variant="ghost"
+							size="xs"
+							onClick={handleCopyAnchor}
+							aria-label={`Copy link to Turn ${turn.index}`}
+							className="h-5 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+						>
+							{copiedLink ? (
+								<>
+									<Check className="size-3 text-wonderland-teal" />
+									<span>Copied</span>
+								</>
+							) : (
+								<>
+									<Link2 className="size-3" />
+									<span>#{anchorId}</span>
+								</>
+							)}
+						</Button>
+					)}
 					{turn.stopReason &&
 						turn.stopReason !== 'stop' &&
 						turn.stopReason !== 'toolUse' && (
@@ -173,7 +225,7 @@ export function TurnSection({
 							<ThinkingSection
 								key={block.id}
 								block={block}
-								forceExpanded={forceExpanded}
+								forceExpanded={effectiveExpanded}
 							/>
 						);
 					}
@@ -186,7 +238,7 @@ export function TurnSection({
 							>
 								<ToolSection
 									block={block}
-									forceExpanded={forceExpanded}
+									forceExpanded={effectiveExpanded}
 									onZoomImage={onZoomImage}
 								/>
 								{showSystem && toolDecisions.length > 0 && (
@@ -201,7 +253,7 @@ export function TurnSection({
 												durationMs={d.durationMs}
 												reason={d.reason}
 												page={resolveDecisionPage(d, pagesByUrl)}
-												forceExpanded={forceExpanded}
+												forceExpanded={effectiveExpanded}
 											/>
 										))}
 									</div>
