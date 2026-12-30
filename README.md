@@ -11,6 +11,7 @@
   <a href="https://github.com/Perry2004/project-alice/stargazers"><img src="https://img.shields.io/github/stars/Perry2004/project-alice?style=flat-square&color=b87d28&labelColor=262a3d" alt="GitHub Stars" /></a>
   <a href="https://github.com/Perry2004/project-alice/commits/main"><img src="https://img.shields.io/github/last-commit/Perry2004/project-alice?style=flat-square&color=2d3178&labelColor=262a3d" alt="Last Commit" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-1f7a74?style=flat-square&labelColor=262a3d" alt="MIT License" /></a>
+  <a href="https://github.com/arjan/awesome-agent-sandboxes"><img src="https://img.shields.io/badge/Mentioned%20in-Awesome%20Agent%20Sandboxes-2d3178?style=flat-square&labelColor=262a3d" alt="Mentioned in Awesome Agent Sandboxes" /></a>
 </p>
 
 <p>
