@@ -1,6 +1,11 @@
-# Project ALICE — AI Agent Setup Guide
+---
+name: alice-setup
+description: Run preflight checks, install and configure Project ALICE on Apple Silicon macOS, set up .env inference credentials safely, validate and enchant the example world, verify a run, and launch the ALICE Web UI viewer.
+---
 
-Execute these steps to install, configure, and verify **Project ALICE** (`Perry2004/project-alice`) on the user's machine.
+# Project ALICE — Setup Guide
+
+Execute these steps to install, configure, and verify **Project ALICE** (`Perry2004/project-alice`) on the user's machine. Project ALICE runs an AI coding agent inside an isolated local Linux microVM with **zero direct real internet egress** for the guest agent; all guest DNS, TLS, and web traffic is intercepted locally.
 
 ## Agent Hygiene & Safety Rules
 
@@ -30,7 +35,7 @@ Verify every requirement:
 
 ## Step 2: Clone & Install
 
-If not already inside a `project-alice` checkout:
+If not already inside a `project-alice` checkout, clone to a short path like `~/project-alice` (macOS VM sockets require paths under ~50 bytes):
 
 ```sh
 git clone https://github.com/Perry2004/project-alice.git ~/project-alice
@@ -102,7 +107,7 @@ _(You can also skip CLI enchantment and enchant directly from the Web UI.)_
 
 ---
 
-## Step 5: Launch & Verify
+## Step 5: Launch Viewer & Verify
 
 1. Start the single-process Web UI + API server. Pass `ALICE_NO_OPEN=1` if starting in the background so it does not unexpectedly pop open a browser tab:
 
