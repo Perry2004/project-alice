@@ -1,7 +1,22 @@
-import { Brain, Loader2, RotateCw, User } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
-import { Card, CardContent } from '@/components/ui/card';
-import { Separator } from '@/components/ui/separator';
+import type {
+	ActiveRunState,
+	ImageAttachment,
+	LiveToolItem,
+	LiveTurnSnapshot,
+	LiveWorldEvent,
+	RenderedWorldPage,
+	ToolBlock,
+} from '@alice/shared';
+import {
+	formatDuration,
+	formatErrorMessage,
+	MarkdownView,
+	parseLiveToolResult,
+	SystemEventRow,
+	ToolSection,
+} from '@alice/shared';
+import { Card, CardContent } from '@alice/shared/components/ui/card';
+import { Separator } from '@alice/shared/components/ui/separator';
 import {
 	Trace,
 	TraceCollapsible,
@@ -11,21 +26,9 @@ import {
 	TraceIcon,
 	TraceLine,
 	TraceTitle,
-} from '@/components/ui/trace';
-import { parseLiveToolResult } from '@/lib/parsers/parseRun';
-import type {
-	ActiveRunState,
-	ImageAttachment,
-	LiveToolItem,
-	LiveTurnSnapshot,
-	LiveWorldEvent,
-	RenderedWorldPage,
-	ToolBlock,
-} from '@/lib/types';
-import { formatDuration, formatErrorMessage } from '@/lib/utils';
-import { MarkdownView } from '../../MarkdownView.tsx';
-import { SystemEventRow } from '../blocks/SystemEventRow.tsx';
-import { ToolSection } from '../blocks/ToolSection.tsx';
+} from '@alice/shared/components/ui/trace';
+import { Brain, Loader2, RotateCw, User } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 
 function toToolBlock(
 	tool: LiveToolItem,

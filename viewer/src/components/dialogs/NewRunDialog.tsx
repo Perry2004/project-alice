@@ -1,3 +1,29 @@
+import {
+	type ActiveRunState,
+	type PublicAppConfig,
+	THINKING_LEVELS,
+	type ThinkingLevel,
+	type WorldSummary,
+} from '@alice/shared';
+import { Alert, AlertDescription } from '@alice/shared/components/ui/alert';
+import { Button } from '@alice/shared/components/ui/button';
+import {
+	Dialog,
+	DialogContent,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from '@alice/shared/components/ui/dialog';
+import { Input } from '@alice/shared/components/ui/input';
+import { Label } from '@alice/shared/components/ui/label';
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from '@alice/shared/components/ui/select';
+import { Textarea } from '@alice/shared/components/ui/textarea';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
 	AlertCircle,
@@ -8,33 +34,7 @@ import {
 	Sparkles,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
-import {
-	Dialog,
-	DialogContent,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-} from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
 import { startRun } from '@/lib/api';
-import {
-	type ActiveRunState,
-	type PublicAppConfig,
-	THINKING_LEVELS,
-	type ThinkingLevel,
-	type WorldSummary,
-} from '@/lib/types';
 
 export interface NewRunInitialValues {
 	world?: string | null;

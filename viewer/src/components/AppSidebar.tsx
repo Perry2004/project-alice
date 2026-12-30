@@ -1,3 +1,33 @@
+import type { RunSummary, WorldSummary } from '@alice/shared';
+import { cn, formatIsoShort } from '@alice/shared';
+import { Badge } from '@alice/shared/components/ui/badge';
+import { Button } from '@alice/shared/components/ui/button';
+import { Input } from '@alice/shared/components/ui/input';
+import { ScrollArea } from '@alice/shared/components/ui/scroll-area';
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from '@alice/shared/components/ui/select';
+import {
+	Sidebar,
+	SidebarContent,
+	SidebarGroup,
+	SidebarGroupContent,
+	SidebarGroupLabel,
+	SidebarHeader,
+	SidebarMenu,
+	SidebarMenuButton,
+	SidebarMenuItem,
+} from '@alice/shared/components/ui/sidebar';
+import { Tabs, TabsList, TabsTrigger } from '@alice/shared/components/ui/tabs';
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from '@alice/shared/components/ui/tooltip';
 import {
 	Cpu,
 	Globe,
@@ -13,37 +43,7 @@ import {
 	Trash2,
 	X,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from '@/components/ui/select';
-import {
-	Sidebar,
-	SidebarContent,
-	SidebarGroup,
-	SidebarGroupContent,
-	SidebarGroupLabel,
-	SidebarHeader,
-	SidebarMenu,
-	SidebarMenuButton,
-	SidebarMenuItem,
-} from '@/components/ui/sidebar';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from '@/components/ui/tooltip';
 import type { AppMode, ResolvedTheme, ThemePreference } from '@/lib/store';
-import type { RunSummary, WorldSummary } from '@/lib/types';
-import { cn, formatIsoShort } from '@/lib/utils';
 
 const ALL_WORLDS_VALUE = '__all__';
 

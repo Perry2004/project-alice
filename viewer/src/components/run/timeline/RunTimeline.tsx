@@ -1,9 +1,3 @@
-import { FastForward, Sparkles, User } from 'lucide-react';
-import { useMemo } from 'react';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
-import { Card, CardContent } from '@/components/ui/card';
-import { Separator } from '@/components/ui/separator';
 import type {
 	ActiveRunState,
 	DecisionRecord,
@@ -12,16 +6,22 @@ import type {
 	RunTrace,
 	TraceEvent,
 	Turn,
-} from '@/lib/types';
+} from '@alice/shared';
 import {
 	formatDeltaDuration,
 	formatTimeOnly,
 	formatUtcTimestamp,
-} from '@/lib/utils';
-import { ImageThumbnails } from '../blocks/ImageThumbnails.tsx';
-import { RetryTurnsRow } from '../blocks/RetryTurnsRow.tsx';
+	ImageThumbnails,
+	RetryTurnsRow,
+	TurnSection,
+} from '@alice/shared';
+import { Alert, AlertDescription } from '@alice/shared/components/ui/alert';
+import { Badge } from '@alice/shared/components/ui/badge';
+import { Card, CardContent } from '@alice/shared/components/ui/card';
+import { Separator } from '@alice/shared/components/ui/separator';
+import { FastForward, Sparkles, User } from 'lucide-react';
+import { useMemo } from 'react';
 import { LiveTurnSection } from './LiveTurnSection.tsx';
-import { TurnSection } from './TurnSection.tsx';
 
 type WorldPage = NonNullable<RunTrace['worldState']>['pages'][number];
 type GroupedEntry = TraceEvent | { kind: 'retries'; id: string; turns: Turn[] };

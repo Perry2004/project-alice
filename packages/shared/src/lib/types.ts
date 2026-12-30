@@ -15,7 +15,7 @@ import type {
 	WorldBundle,
 	WorldRouting,
 	WorldSource,
-} from '@alice/world-types';
+} from '../../../../src/world/types.ts';
 
 export type {
 	DecisionAction,

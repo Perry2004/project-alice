@@ -1,3 +1,12 @@
+import type { ActiveRunState, RunTrace } from '@alice/shared';
+import { formatDuration, formatPremise } from '@alice/shared';
+import { Badge } from '@alice/shared/components/ui/badge';
+import { Button } from '@alice/shared/components/ui/button';
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from '@alice/shared/components/ui/tooltip';
 import {
 	ChevronDown,
 	ChevronUp,
@@ -12,15 +21,6 @@ import {
 	RotateCcw,
 	Trash2,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from '@/components/ui/tooltip';
-import type { ActiveRunState, RunTrace } from '@/lib/types';
-import { formatDuration, formatPremise } from '@/lib/utils';
 import { formatBytes } from './dialogs/FreeDiskDialog.tsx';
 import { TimeJumpPopover } from './TimeJumpPopover.tsx';
 

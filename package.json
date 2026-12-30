@@ -12,7 +12,7 @@
 		"enchant": "tsx src/index.ts enchant",
 		"viewer": "pnpm --filter alice-viewer dev",
 		"viewer:build": "pnpm --filter alice-viewer build",
-		"typecheck": "tsc --noEmit && pnpm --filter alice-viewer typecheck",
+		"typecheck": "tsc --noEmit && pnpm --filter @alice/shared typecheck && pnpm --filter alice-viewer typecheck",
 		"lint": "biome lint --error-on-warnings .",
 		"format": "biome format --write .",
 		"check:worlds": "tsx scripts/validate-worlds.ts",

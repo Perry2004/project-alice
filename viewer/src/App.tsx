@@ -1,10 +1,18 @@
+import {
+	type RunTrace,
+	THINKING_LEVELS,
+	type ThinkingLevel,
+} from '@alice/shared';
+import { Alert, AlertDescription } from '@alice/shared/components/ui/alert';
+import { Button } from '@alice/shared/components/ui/button';
+import {
+	SidebarInset,
+	SidebarProvider,
+} from '@alice/shared/components/ui/sidebar';
+import { TooltipProvider } from '@alice/shared/components/ui/tooltip';
 import { AlertCircle, Loader2, Plus } from 'lucide-react';
 import type React from 'react';
 import { useState } from 'react';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
-import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { AppHeader } from './components/AppHeader.tsx';
 import { AppSidebar } from './components/AppSidebar.tsx';
 import { DeleteRunDialog } from './components/dialogs/DeleteRunDialog.tsx';
@@ -20,11 +28,6 @@ import { WorldEditorDialog } from './components/world/editor/WorldEditorDialog.t
 import { useAppData } from './hooks/use-app-data.ts';
 import { useThemeSync } from './hooks/use-theme.ts';
 import { useUiStore } from './lib/store.ts';
-import {
-	type RunTrace,
-	THINKING_LEVELS,
-	type ThinkingLevel,
-} from './lib/types.ts';
 
 function mutationErrorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);

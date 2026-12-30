@@ -1,10 +1,10 @@
+import type { ImageAttachment } from '../../../lib/types.ts';
 import {
 	Dialog,
 	DialogContent,
 	DialogHeader,
 	DialogTitle,
-} from '@/components/ui/dialog';
-import type { ImageAttachment } from '@/lib/types';
+} from '../../ui/dialog.tsx';
 
 export function ZoomImageDialog({
 	image,

@@ -1,3 +1,20 @@
+import type { ActiveEnchantState, ParsedBundle } from '@alice/shared';
+import { formatPremise } from '@alice/shared';
+import { Alert, AlertDescription } from '@alice/shared/components/ui/alert';
+import { Badge } from '@alice/shared/components/ui/badge';
+import { Button } from '@alice/shared/components/ui/button';
+import { ScrollArea } from '@alice/shared/components/ui/scroll-area';
+import {
+	Tabs,
+	TabsContent,
+	TabsList,
+	TabsTrigger,
+} from '@alice/shared/components/ui/tabs';
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from '@alice/shared/components/ui/tooltip';
 import { useMutation } from '@tanstack/react-query';
 import {
 	AlertCircle,
@@ -11,22 +28,10 @@ import {
 	Sparkles,
 } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from '@/components/ui/tooltip';
 import { useEnchantStream } from '@/hooks/use-enchant-stream';
 import { useStickToBottom } from '@/hooks/use-stick-to-bottom';
 import { cancelEnchant, startEnchant } from '@/lib/api';
 import { useUiStore, type WorldTab } from '@/lib/store';
-import type { ActiveEnchantState, ParsedBundle } from '@/lib/types';
-import { formatPremise } from '@/lib/utils';
 import { EnchantView } from '../enchant/EnchantView.tsx';
 import { BundleHeader } from './BundleHeader.tsx';
 import { EnchantConfirmDialog } from './dialogs/EnchantConfirmDialog.tsx';

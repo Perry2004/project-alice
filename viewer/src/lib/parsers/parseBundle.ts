@@ -11,7 +11,7 @@ import type {
 	WorldRouting,
 	WorldSource,
 	WorldSourceStatus,
-} from '../types.ts';
+} from '@alice/shared';
 import { parseEnchantTrace } from './parseEnchant.ts';
 
 function safeHost(url: string): string {

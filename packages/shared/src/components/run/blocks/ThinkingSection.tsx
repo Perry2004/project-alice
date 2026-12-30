@@ -1,5 +1,8 @@
 import { Brain } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import type { ThinkingBlock } from '../../../lib/types.ts';
+import { formatNumber } from '../../../lib/utils.ts';
+import { MarkdownView } from '../../MarkdownView.tsx';
 import {
 	TraceCollapsible,
 	TraceCollapsibleContent,
@@ -8,10 +11,7 @@ import {
 	TraceIcon,
 	TraceLine,
 	TraceTitle,
-} from '@/components/ui/trace';
-import type { ThinkingBlock } from '@/lib/types';
-import { formatNumber } from '@/lib/utils';
-import { MarkdownView } from '../../MarkdownView.tsx';
+} from '../../ui/trace.tsx';
 
 export function ThinkingSection({
 	block,

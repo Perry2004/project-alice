@@ -1,6 +1,10 @@
 import { Code2, Eye, FileCode, Terminal } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import type { ImageAttachment, ToolBlock } from '../../../lib/types.ts';
+import { formatDuration } from '../../../lib/utils.ts';
+import { CodeBlock } from '../../CodeBlock.tsx';
+import { HtmlPreview } from '../../preview/HtmlPreview.tsx';
+import { Tabs, TabsList, TabsTrigger } from '../../ui/tabs.tsx';
 import {
 	TraceCollapsible,
 	TraceCollapsibleContent,
@@ -9,11 +13,7 @@ import {
 	TraceIcon,
 	TraceLine,
 	TraceTitle,
-} from '@/components/ui/trace';
-import type { ImageAttachment, ToolBlock } from '@/lib/types';
-import { formatDuration } from '@/lib/utils';
-import { CodeBlock } from '../../CodeBlock.tsx';
-import { HtmlPreview } from '../../preview/HtmlPreview.tsx';
+} from '../../ui/trace.tsx';
 import { ImageThumbnails } from './ImageThumbnails.tsx';
 
 function renderToolResultBody(res: NonNullable<ToolBlock['result']>) {

@@ -1,12 +1,12 @@
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import type { ParsedBundle } from '@alice/shared';
+import { CodeBlock } from '@alice/shared';
+import { Tabs, TabsList, TabsTrigger } from '@alice/shared/components/ui/tabs';
 import {
 	Tooltip,
 	TooltipContent,
 	TooltipTrigger,
-} from '@/components/ui/tooltip';
+} from '@alice/shared/components/ui/tooltip';
 import type { RawSource } from '@/lib/store';
-import type { ParsedBundle } from '@/lib/types';
-import { CodeBlock } from '../../CodeBlock.tsx';
 
 function resolveRawSource(
 	preferred: RawSource,

@@ -1,28 +1,24 @@
 import { AlertCircle } from 'lucide-react';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
-import { Card, CardContent } from '@/components/ui/card';
-import { Separator } from '@/components/ui/separator';
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from '@/components/ui/tooltip';
-import { Trace } from '@/components/ui/trace';
 import type {
 	DecisionRecord,
 	ImageAttachment,
 	RunTrace,
 	ToolBlock,
 	Turn,
-} from '@/lib/types';
+} from '../../../lib/types.ts';
 import {
 	formatDuration,
 	formatErrorMessage,
 	formatNumber,
 	formatTimeOnly,
-} from '@/lib/utils';
+} from '../../../lib/utils.ts';
 import { MarkdownView } from '../../MarkdownView.tsx';
+import { Alert, AlertDescription } from '../../ui/alert.tsx';
+import { Badge } from '../../ui/badge.tsx';
+import { Card, CardContent } from '../../ui/card.tsx';
+import { Separator } from '../../ui/separator.tsx';
+import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip.tsx';
+import { Trace } from '../../ui/trace.tsx';
 import { ImageThumbnails } from '../blocks/ImageThumbnails.tsx';
 import { SystemEventRow } from '../blocks/SystemEventRow.tsx';
 import { ThinkingSection } from '../blocks/ThinkingSection.tsx';

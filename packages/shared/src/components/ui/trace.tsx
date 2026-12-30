@@ -5,7 +5,7 @@ import {
 	Collapsible,
 	CollapsibleContent,
 	CollapsibleTrigger,
-} from '@/components/ui/collapsible';
+} from './collapsible.tsx';
 
 function Trace({ className, ...props }: React.ComponentProps<'div'>) {
 	return (

@@ -1,6 +1,5 @@
-import { AlertCircle, HardDrive, Loader2 } from 'lucide-react';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
+import { Alert, AlertDescription } from '@alice/shared/components/ui/alert';
+import { Button } from '@alice/shared/components/ui/button';
 import {
 	Dialog,
 	DialogContent,
@@ -8,7 +7,8 @@ import {
 	DialogFooter,
 	DialogHeader,
 	DialogTitle,
-} from '@/components/ui/dialog';
+} from '@alice/shared/components/ui/dialog';
+import { AlertCircle, HardDrive, Loader2 } from 'lucide-react';
 
 export function formatBytes(bytes: number): string {
 	if (bytes <= 0) return '0 B';

@@ -1,16 +1,13 @@
 import { Globe, Pause, Sparkles } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
-import { TabsList, TabsTrigger } from '@/components/ui/tabs';
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from '@/components/ui/tooltip';
-import type { RunTab } from '@/lib/store';
-import { cn, formatDuration } from '@/lib/utils';
+import { Badge } from '../ui/badge.tsx';
+import { Button } from '../ui/button.tsx';
+import { Label } from '../ui/label.tsx';
+import { Switch } from '../ui/switch.tsx';
+import { TabsList, TabsTrigger } from '../ui/tabs.tsx';
+import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip.tsx';
+export type RunTab = 'trace' | 'world-pages';
+
+import { cn, formatDuration } from '../../lib/utils.ts';
 
 export function RunPausedPill({
 	detail,

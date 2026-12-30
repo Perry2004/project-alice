@@ -1,31 +1,31 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Check, KeyRound, Loader2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import {
+	type AppConfigUpdate,
+	type PublicAppConfig,
+	THINKING_LEVELS,
+	type ThinkingLevel,
+} from '@alice/shared';
+import { Badge } from '@alice/shared/components/ui/badge';
+import { Button } from '@alice/shared/components/ui/button';
 import {
 	Dialog,
 	DialogContent,
 	DialogFooter,
 	DialogHeader,
 	DialogTitle,
-} from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+} from '@alice/shared/components/ui/dialog';
+import { Input } from '@alice/shared/components/ui/input';
+import { Label } from '@alice/shared/components/ui/label';
 import {
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-} from '@/components/ui/select';
+} from '@alice/shared/components/ui/select';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Check, KeyRound, Loader2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { updateConfig } from '../../lib/api.ts';
-import {
-	type AppConfigUpdate,
-	type PublicAppConfig,
-	THINKING_LEVELS,
-	type ThinkingLevel,
-} from '../../lib/types.ts';
 
 export function SettingsDialog({
 	open,
