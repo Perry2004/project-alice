@@ -1,13 +1,19 @@
-import { Globe, Pause, Sparkles } from 'lucide-react';
+import {
+	ChevronsDownUp,
+	ChevronsUpDown,
+	Globe,
+	Pause,
+	Sparkles,
+} from 'lucide-react';
+import { cn, formatDuration } from '../../lib/utils.ts';
 import { Badge } from '../ui/badge.tsx';
 import { Button } from '../ui/button.tsx';
 import { Label } from '../ui/label.tsx';
 import { Switch } from '../ui/switch.tsx';
 import { TabsList, TabsTrigger } from '../ui/tabs.tsx';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip.tsx';
-export type RunTab = 'trace' | 'world-pages';
 
-import { cn, formatDuration } from '../../lib/utils.ts';
+export type RunTab = 'trace' | 'world-pages';
 
 export function RunPausedPill({
 	detail,
@@ -54,6 +60,22 @@ export function RunPausedPill({
 	);
 }
 
+interface CommonFilters {
+	showThinking: boolean;
+	setShowThinking: (v: boolean) => void;
+	showTools: boolean;
+	setShowTools: (v: boolean) => void;
+	expandAll: boolean | null;
+	toggleExpandAll: () => void;
+}
+
+interface SystemFilter {
+	showSystem: boolean;
+	setShowSystem: (v: boolean) => void;
+}
+
+export type TraceFilters = CommonFilters & SystemFilter;
+
 export function TraceFilterControls({
 	showThinking,
 	setShowThinking,
@@ -63,65 +85,47 @@ export function TraceFilterControls({
 	setShowSystem,
 	expandAll,
 	toggleExpandAll,
-}: {
-	showThinking: boolean;
-	setShowThinking: (v: boolean) => void;
-	showTools: boolean;
-	setShowTools: (v: boolean) => void;
-	showSystem: boolean;
-	setShowSystem: (v: boolean) => void;
-	expandAll: boolean | null;
-	toggleExpandAll: () => void;
-}) {
+}: CommonFilters & Partial<SystemFilter>) {
+	const action = expandAll ? 'Collapse All' : 'Expand All';
+	const Icon = expandAll ? ChevronsDownUp : ChevronsUpDown;
+	const toggles = [
+		['Thinking', showThinking, setShowThinking],
+		['Tools', showTools, setShowTools],
+		['System', showSystem, setShowSystem],
+	] as const;
 	return (
-		<div className="flex flex-wrap items-center gap-2">
-			<div className="inline-flex flex-wrap items-center gap-x-3 gap-y-1.5 min-h-8 rounded-md border border-input bg-background px-2.5 py-1 shadow-xs">
-				<Label
-					className={cn(
-						'flex items-center gap-1.5 text-xs font-medium cursor-pointer select-none transition-colors',
-						showThinking ? 'text-foreground' : 'text-muted-foreground',
-					)}
-				>
-					<Switch
-						size="sm"
-						checked={showThinking}
-						onCheckedChange={setShowThinking}
-					/>
-					Thinking
-				</Label>
-				<Label
-					className={cn(
-						'flex items-center gap-1.5 text-xs font-medium cursor-pointer select-none transition-colors',
-						showTools ? 'text-foreground' : 'text-muted-foreground',
-					)}
-				>
-					<Switch
-						size="sm"
-						checked={showTools}
-						onCheckedChange={setShowTools}
-					/>
-					Tools
-				</Label>
-				<Label
-					className={cn(
-						'flex items-center gap-1.5 text-xs font-medium cursor-pointer select-none transition-colors',
-						showSystem ? 'text-foreground' : 'text-muted-foreground',
-					)}
-				>
-					<Switch
-						size="sm"
-						checked={showSystem}
-						onCheckedChange={setShowSystem}
-					/>
-					System
-				</Label>
+		<div className="flex flex-wrap items-center gap-2 max-[390px]:gap-1.5">
+			<div className="inline-flex flex-wrap items-center gap-x-3 gap-y-1.5 min-h-8 rounded-md border border-input bg-background px-2.5 py-1 shadow-xs max-[390px]:gap-x-2 max-[390px]:px-2">
+				{toggles.map(
+					([label, checked, onChange]) =>
+						onChange && (
+							<Label
+								key={label}
+								className={cn(
+									'flex items-center gap-1.5 text-xs font-medium cursor-pointer select-none transition-colors',
+									checked ? 'text-foreground' : 'text-muted-foreground',
+								)}
+							>
+								<Switch
+									size="sm"
+									checked={checked}
+									onCheckedChange={onChange}
+								/>
+								{label}
+							</Label>
+						),
+				)}
 			</div>
 			<Button
 				variant={expandAll === true ? 'secondary' : 'outline'}
 				size="sm"
 				onClick={toggleExpandAll}
+				aria-label={action}
+				title={action}
+				className="max-[390px]:size-8 max-[390px]:p-0"
 			>
-				{expandAll === true ? 'Collapse All' : 'Expand All'}
+				<Icon className="hidden size-4 max-[390px]:block" />
+				<span className="max-[390px]:sr-only">{action}</span>
 			</Button>
 		</div>
 	);
@@ -131,26 +135,11 @@ export function RunTabsHeader({
 	effectiveTab,
 	turnsCount,
 	worldPagesCount,
-	showThinking,
-	setShowThinking,
-	showTools,
-	setShowTools,
-	showSystem,
-	setShowSystem,
-	expandAll,
-	toggleExpandAll,
-}: {
+	...filters
+}: TraceFilters & {
 	effectiveTab: RunTab;
 	turnsCount: number;
 	worldPagesCount: number;
-	showThinking: boolean;
-	setShowThinking: (v: boolean) => void;
-	showTools: boolean;
-	setShowTools: (v: boolean) => void;
-	showSystem: boolean;
-	setShowSystem: (v: boolean) => void;
-	expandAll: boolean | null;
-	toggleExpandAll: () => void;
 }) {
 	const worldPagesEmpty = worldPagesCount === 0;
 	return (
@@ -201,18 +190,7 @@ export function RunTabsHeader({
 				)}
 			</TabsList>
 
-			{effectiveTab === 'trace' && (
-				<TraceFilterControls
-					showThinking={showThinking}
-					setShowThinking={setShowThinking}
-					showTools={showTools}
-					setShowTools={setShowTools}
-					showSystem={showSystem}
-					setShowSystem={setShowSystem}
-					expandAll={expandAll}
-					toggleExpandAll={toggleExpandAll}
-				/>
-			)}
+			{effectiveTab === 'trace' && <TraceFilterControls {...filters} />}
 		</div>
 	);
 }

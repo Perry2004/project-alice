@@ -275,7 +275,7 @@ export function SettingsDialog({
 						</div>
 					)}
 
-					<DialogFooter className="items-center">
+					<DialogFooter className="sm:items-center">
 						{savedNotice && (
 							<span className="mr-auto flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400">
 								<Check className="size-3.5" />
@@ -289,7 +289,7 @@ export function SettingsDialog({
 						>
 							Close
 						</Button>
-						<Button type="submit" disabled={mutation.isPending}>
+						<Button variant="gilt" type="submit" disabled={mutation.isPending}>
 							{mutation.isPending && (
 								<Loader2 className="mr-1.5 size-3.5 animate-spin" />
 							)}

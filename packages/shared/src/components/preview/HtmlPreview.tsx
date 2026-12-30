@@ -26,16 +26,38 @@ function preparePreviewDocument(
 ): { srcDoc: string; textLength: number } {
 	const doc = new DOMParser().parseFromString(html, 'text/html');
 
-	for (const script of doc.querySelectorAll('script')) {
-		script.remove();
+	// The preview is offline. Remove references the sandbox would block, keeping
+	// inline artwork, local SVG fragments and the unmodified HTML in Source.
+	for (const node of doc.querySelectorAll(
+		'script, link, base, iframe, frame, embed, object, source, meta[http-equiv="refresh" i]',
+	)) {
+		node.remove();
+	}
+	for (const image of doc.querySelectorAll('img')) {
+		image.removeAttribute('srcset');
+		if (!image.getAttribute('src')?.trim().startsWith('data:')) {
+			image.replaceWith(doc.createTextNode(image.alt));
+		}
+	}
+	for (const el of doc.querySelectorAll('svg use, svg image')) {
+		const ref = el.getAttribute('href') ?? el.getAttribute('xlink:href');
+		if (ref && !ref.startsWith('#') && !ref.startsWith('data:')) el.remove();
+	}
+	for (const media of doc.querySelectorAll('audio, video, track')) {
+		media.removeAttribute('src');
+		media.removeAttribute('poster');
 	}
 
 	const meta = doc.createElement('meta');
 	meta.setAttribute('http-equiv', 'Content-Security-Policy');
 	meta.setAttribute('content', CSP_CONTENT);
 
+	// A captured page may specify dark ink and rely on the browser's default
+	// white canvas. Only apply the viewer's dark palette to unstyled documents.
+	const styled = doc.querySelector('style, html[style], body[style]');
+	const scheme = isDark && !styled ? 'dark' : 'light';
 	const style = doc.createElement('style');
-	style.textContent = `:root { color-scheme: ${isDark ? 'dark' : 'light'}; }\n${previewBaseCss}`;
+	style.textContent = `@layer base { :root { color-scheme: ${scheme}; } }\n${previewBaseCss}`;
 
 	doc.head.prepend(meta, style);
 
@@ -76,11 +98,11 @@ export function HtmlPreview({
 	const resolvedHeightClass = heightClass ?? inferHeightClass(textLength);
 
 	return (
-		<Card className="gap-0 py-0 overflow-hidden">
-			<div className="flex items-center justify-between gap-2 px-4 py-2 border-b bg-muted/40">
-				<div className="flex items-center gap-2 min-w-0">
+		<Card className="@container gap-0 py-0 overflow-hidden">
+			<div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/40 px-4 py-2">
+				<div className="flex min-w-0 items-center gap-2 @max-[28rem]:w-full @[28rem]:flex-1">
 					<Globe className="size-3.5 text-muted-foreground shrink-0" />
-					<span className="font-mono text-xs truncate">
+					<span title={url ?? title} className="font-mono text-xs truncate">
 						{url ?? title ?? 'HTML Document'}
 					</span>
 					{title && url && (

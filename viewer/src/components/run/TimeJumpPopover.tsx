@@ -102,12 +102,16 @@ export function TimeJumpPopover({
 								size="sm"
 								variant="outline"
 								disabled={!isIdle}
-								className="font-mono text-xs gap-1.5"
+								aria-label={clockLabel}
+								className="font-mono text-xs gap-1.5 max-[360px]:px-1.5"
 							/>
 						}
 					>
 						<Clock className="size-3.5 text-muted-foreground" />
-						<span>{clockLabel}</span>
+						<span className="hidden min-[440px]:inline">{clockLabel}</span>
+						<span className="min-[440px]:hidden">
+							{liveClockMs !== undefined ? clockLabel.slice(11) : clockLabel}
+						</span>
 					</PopoverTrigger>
 				</TooltipTrigger>
 				<TooltipContent>
@@ -117,7 +121,10 @@ export function TimeJumpPopover({
 				</TooltipContent>
 			</Tooltip>
 
-			<PopoverContent align="end" className="w-80">
+			<PopoverContent
+				align="end"
+				className="w-80 max-w-[calc(100vw-1.5rem)] max-h-(--available-height) overflow-y-auto"
+			>
 				<PopoverHeader>
 					<div className="flex items-center justify-between gap-2">
 						<PopoverTitle className="flex items-center gap-1.5 text-sm">
@@ -222,6 +229,7 @@ export function TimeJumpPopover({
 						</Button>
 						<Button
 							type="submit"
+							variant="gilt"
 							size="sm"
 							disabled={!isIdle || !timeInput.trim() || mutation.isPending}
 						>

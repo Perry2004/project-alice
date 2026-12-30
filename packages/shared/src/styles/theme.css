@@ -1,91 +1,100 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+@import "@fontsource-variable/fraunces/index.css";
+@import "@fontsource-variable/fraunces/wght-italic.css";
+@import "@fontsource-variable/jetbrains-mono/index.css";
+@import "@fontsource-variable/plus-jakarta-sans/index.css";
+@import "./wonderland.css";
 @source "../";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
 	color-scheme: light;
-	/* Wonderland Light — warm ivory parchment, royal indigo, enchanted teal, subtle gold */
-	--background: #fdfbf7;
-	--foreground: #1b1a2b;
-	--card: #ffffff;
-	--card-foreground: #1b1a2b;
-	--popover: #ffffff;
-	--popover-foreground: #1b1a2b;
-	--primary: #312e81;
-	--primary-foreground: #fdfbf7;
-	--secondary: #f4efe6;
-	--secondary-foreground: #272459;
-	--muted: #f5f0e7;
-	--muted-foreground: #5a576d;
-	--accent: #e7f4f1;
-	--accent-foreground: #0f766e;
-	--destructive: #b91c1c;
-	--border: #e7decb;
-	--input: #e2d7c1;
-	--ring: #d97706;
-	--chart-1: #312e81;
-	--chart-2: #0f766e;
-	--chart-3: #d97706;
+	--alice-check: #a1783e2b;
+	--alice-glow: #edcd8624;
+	--wonderland-ruby: #ae243e;
+	--background: #fffcf5;
+	--foreground: #191d34;
+	--card: #fffefb;
+	--card-foreground: #191d34;
+	--popover: #fffefb;
+	--popover-foreground: #191d34;
+	--primary: #1b2c4b;
+	--primary-foreground: #fffcf5;
+	--secondary: #f3ebda;
+	--secondary-foreground: #293451;
+	--muted: #f5efe3;
+	--muted-foreground: #55576a;
+	--accent: #e1f1ec;
+	--accent-foreground: #075f63;
+	--destructive: #b32741;
+	--border: #e4d7bc;
+	--input: #d9c9a9;
+	--ring: #ae762d;
+	--chart-1: #1b2c4b;
+	--chart-2: #075f63;
+	--chart-3: #ae762d;
 	--chart-4: #4f46e5;
 	--chart-5: #0d9488;
 	--radius: 0.625rem;
-	--sidebar: #f8f4ec;
-	--sidebar-foreground: #1b1a2b;
-	--sidebar-primary: #312e81;
-	--sidebar-primary-foreground: #fdfbf7;
-	--sidebar-accent: #e7f4f1;
-	--sidebar-accent-foreground: #0f766e;
-	--sidebar-border: #e5dcc7;
-	--sidebar-ring: #d97706;
-	--wonderland-gold: #c68b24;
+	--sidebar: #faf5eb;
+	--sidebar-foreground: #191d34;
+	--sidebar-primary: #1b2c4b;
+	--sidebar-primary-foreground: #fffcf5;
+	--sidebar-accent: #e1f1ec;
+	--sidebar-accent-foreground: #075f63;
+	--sidebar-border: #dbc9a5;
+	--sidebar-ring: #ae762d;
+	--wonderland-gold: #a57027;
 	--wonderland-gold-muted: rgba(198, 139, 36, 0.28);
 	--wonderland-gold-glow: rgba(198, 139, 36, 0.14);
-	--wonderland-indigo: #312e81;
-	--wonderland-teal: #0f766e;
+	--wonderland-indigo: #1b2c4b;
+	--wonderland-teal: #075f63;
 }
 
 .dark {
 	color-scheme: dark;
-	/* Wonderland Dark — deep twilight indigo with luminous indigo, teal, and gold accents */
-	--background: #0f1221;
-	--foreground: #f4f1ea;
-	--card: #161a2e;
-	--card-foreground: #f4f1ea;
-	--popover: #161a2e;
-	--popover-foreground: #f4f1ea;
-	--primary: #a5b4fc;
-	--primary-foreground: #0f1221;
-	--secondary: #1e243d;
-	--secondary-foreground: #ece8df;
-	--muted: #1b2038;
-	--muted-foreground: #a2aac6;
-	--accent: #132d35;
-	--accent-foreground: #5eead4;
-	--destructive: #f87171;
-	--border: color-mix(in srgb, #f59e0b 14%, #2b3254);
-	--input: color-mix(in srgb, #f59e0b 18%, #30385e);
-	--ring: #f59e0b;
-	--chart-1: #a5b4fc;
-	--chart-2: #5eead4;
+	--alice-check: #d8b37b24;
+	--alice-glow: #0d59754a;
+	--wonderland-ruby: #ed7484;
+	--background: #0b1021;
+	--foreground: #f7f0dc;
+	--card: #131d32;
+	--card-foreground: #f7f0dc;
+	--popover: #131d32;
+	--popover-foreground: #f7f0dc;
+	--primary: #f2c674;
+	--primary-foreground: #0b1021;
+	--secondary: #22324a;
+	--secondary-foreground: #f8ecd3;
+	--muted: #18253a;
+	--muted-foreground: #b1bed3;
+	--accent: #12363e;
+	--accent-foreground: #8ee6e1;
+	--destructive: #ff8893;
+	--border: #384357;
+	--input: #45516a;
+	--ring: #edbf6c;
+	--chart-1: #b1c2eb;
+	--chart-2: #8ee6e1;
 	--chart-3: #fbbf24;
-	--chart-4: #818cf8;
+	--chart-4: #b1c2eb;
 	--chart-5: #2dd4bf;
-	--sidebar: #13172a;
-	--sidebar-foreground: #f4f1ea;
-	--sidebar-primary: #818cf8;
-	--sidebar-primary-foreground: #0f1221;
-	--sidebar-accent: #132d35;
-	--sidebar-accent-foreground: #5eead4;
-	--sidebar-border: color-mix(in srgb, #f59e0b 14%, #262d4b);
-	--sidebar-ring: #f59e0b;
-	--wonderland-gold: #e5b55c;
+	--sidebar: #101a2d;
+	--sidebar-foreground: #f7f0dc;
+	--sidebar-primary: var(--primary);
+	--sidebar-primary-foreground: #0b1021;
+	--sidebar-accent: #12363e;
+	--sidebar-accent-foreground: #8ee6e1;
+	--sidebar-border: #3b4350;
+	--sidebar-ring: #edbf6c;
+	--wonderland-gold: #e2b868;
 	--wonderland-gold-muted: rgba(229, 181, 92, 0.24);
 	--wonderland-gold-glow: rgba(229, 181, 92, 0.12);
-	--wonderland-indigo: #a5b4fc;
-	--wonderland-teal: #5eead4;
+	--wonderland-indigo: #b1c2eb;
+	--wonderland-teal: #8ee6e1;
 }
 
 @theme inline {
@@ -96,6 +105,7 @@
 		"JetBrains Mono Variable", ui-monospace, SFMono-Regular, monospace;
 	--font-serif:
 		"Fraunces Variable", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+	--color-wonderland-ruby: var(--wonderland-ruby);
 	--color-wonderland-gold: var(--wonderland-gold);
 	--color-wonderland-indigo: var(--wonderland-indigo);
 	--color-wonderland-teal: var(--wonderland-teal);
@@ -181,131 +191,6 @@
 	}
 }
 
-/* Wonderland parchment vignette (light) & twilight glow (dark) */
-[data-slot="sidebar-inset"] {
-	background-color: var(--background);
-	background-image:
-		radial-gradient(
-			ellipse 85% 65% at 50% 0%,
-			rgba(255, 253, 248, 0.85) 0%,
-			transparent 68%
-		),
-		radial-gradient(
-			ellipse 100% 90% at 50% 100%,
-			rgba(217, 179, 114, 0.085) 0%,
-			transparent 62%
-		),
-		radial-gradient(
-			circle at 100% 0%,
-			rgba(15, 118, 110, 0.035) 0%,
-			transparent 45%
-		);
-}
-
-.dark [data-slot="sidebar-inset"] {
-	background-color: var(--background);
-	background-image:
-		radial-gradient(
-			ellipse 75% 48% at 50% -8%,
-			rgba(99, 102, 241, 0.14) 0%,
-			transparent 68%
-		),
-		radial-gradient(
-			ellipse 55% 45% at 92% 100%,
-			rgba(20, 184, 166, 0.075) 0%,
-			transparent 65%
-		),
-		radial-gradient(
-			ellipse 45% 40% at 8% 85%,
-			rgba(229, 181, 92, 0.045) 0%,
-			transparent 60%
-		);
-}
-
-[data-slot="sidebar-inner"] {
-	background-image: linear-gradient(
-		180deg,
-		rgba(255, 252, 245, 0.6) 0%,
-		rgba(244, 236, 222, 0.35) 100%
-	);
-	box-shadow: inset -1px 0 0 var(--wonderland-gold-glow);
-}
-
-.dark [data-slot="sidebar-inner"] {
-	background-image: linear-gradient(
-		180deg,
-		rgba(49, 46, 129, 0.16) 0%,
-		rgba(15, 18, 33, 0.25) 100%
-	);
-	box-shadow: inset -1px 0 0 var(--wonderland-gold-glow);
-}
-
-/* Warm antique-gold border glow on shadcn cards, dialogs, badges, and active tabs */
-[data-slot="card"] {
-	box-shadow:
-		0 1px 2px rgba(49, 46, 129, 0.045),
-		0 0 0 1px var(--wonderland-gold-glow);
-}
-
-.dark [data-slot="card"] {
-	box-shadow:
-		0 2px 12px rgba(0, 0, 0, 0.28),
-		0 0 0 1px var(--wonderland-gold-glow);
-}
-
-[data-slot="dialog-content"] {
-	box-shadow:
-		0 16px 40px rgba(27, 26, 43, 0.14),
-		0 0 0 1px var(--wonderland-gold-muted);
-}
-
-.dark [data-slot="dialog-content"] {
-	box-shadow:
-		0 20px 48px rgba(0, 0, 0, 0.5),
-		0 0 0 1px var(--wonderland-gold-muted);
-}
-
-[data-slot="sidebar-menu-button"][data-active="true"] {
-	box-shadow:
-		inset 2px 0 0 var(--wonderland-teal),
-		0 0 0 1px color-mix(in srgb, var(--wonderland-teal) 18%, transparent);
-}
-
-[data-slot="tabs-trigger"][data-active],
-[data-slot="tabs-trigger"][aria-selected="true"] {
-	border-color: var(--wonderland-gold-muted);
-	box-shadow:
-		0 1px 2px rgba(49, 46, 129, 0.06),
-		0 0 0 1px var(--wonderland-gold-glow);
-}
-
-[data-slot="badge"] {
-	letter-spacing: 0.01em;
-	box-shadow: 0 0 0 1px var(--wonderland-gold-glow);
-}
-
-/* Subtle gold hairline beneath top bars */
-.wonderland-header-rule {
-	position: relative;
-}
-
-.wonderland-header-rule::after {
-	content: "";
-	position: absolute;
-	left: 0;
-	right: 0;
-	bottom: -1px;
-	height: 1px;
-	pointer-events: none;
-	background: linear-gradient(
-		90deg,
-		transparent 0%,
-		var(--wonderland-gold-muted) 20%,
-		var(--wonderland-gold-muted) 80%,
-		transparent 100%
-	);
-}
-
 /* Minimal Highlight.js theme (light + dark) */
 .hljs {
 	background: transparent;
@@ -374,6 +259,8 @@
 
 /* Clean Markdown typography using shadcn semantic tokens */
 .alice-md {
+	min-width: 0;
+	overflow-wrap: anywhere;
 	font-size: 0.875rem;
 	line-height: 1.65;
 	color: var(--foreground);

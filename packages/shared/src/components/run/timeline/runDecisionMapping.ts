@@ -1,4 +1,40 @@
-import type { DecisionRecord, ToolBlock } from '../../../lib/types.ts';
+import type {
+	DecisionRecord,
+	RunTrace,
+	ToolBlock,
+} from '../../../lib/types.ts';
+
+export function groupDecisionsByTurn(
+	decisions: NonNullable<RunTrace['worldState']>['decisions'],
+	turns: RunTrace['turns'],
+) {
+	const map = new Map<number, typeof decisions>();
+	if (decisions.length === 0 || turns.length === 0) return map;
+
+	const turnsWithTs = turns.map((turn) => ({
+		index: turn.index,
+		ts: turn.timestamp ? Date.parse(turn.timestamp) : Number.NaN,
+	}));
+
+	for (const d of decisions) {
+		let targetIndex = d.turnIndex;
+		if (targetIndex === undefined) {
+			const ts = Date.parse(d.at);
+			targetIndex = turnsWithTs[0]?.index ?? 1;
+			if (!Number.isNaN(ts)) {
+				for (const t of turnsWithTs) {
+					if (!Number.isNaN(t.ts) && t.ts <= ts) {
+						targetIndex = t.index;
+					}
+				}
+			}
+		}
+		const bucket = map.get(targetIndex);
+		if (bucket) bucket.push(d);
+		else map.set(targetIndex, [d]);
+	}
+	return map;
+}
 
 function scorePersistedToolUrlMatch(urlStr: string, tool: ToolBlock): number {
 	const argText =

@@ -1,5 +1,5 @@
 import type { ParsedBundle } from '@alice/shared';
-import { formatIsoShort, formatPremise } from '@alice/shared';
+import { formatIsoShort, WorldPremise } from '@alice/shared';
 import { Badge } from '@alice/shared/components/ui/badge';
 import {
 	Dialog,
@@ -70,38 +70,40 @@ export function WorldDetailsDialog({
 							sourceStatus={bundle.sourceStatus}
 						/>
 					</div>
-					<DialogDescription className="font-mono text-xs">
+					<DialogDescription className="font-mono text-xs wrap-anywhere">
 						{bundle.name}
 					</DialogDescription>
 				</DialogHeader>
 
-				<div className="min-w-0 space-y-4 text-sm">
+				<div className="min-w-0 space-y-4 text-sm wrap-anywhere">
 					{bundle.premise && (
 						<div className="min-w-0 space-y-1.5">
-							<div className="text-xs font-medium text-muted-foreground">
-								Premise
-							</div>
-							<p className="leading-relaxed text-foreground whitespace-pre-line wrap-anywhere">
-								{formatPremise(bundle.premise)}
-							</p>
+							<div className="font-serif text-base font-semibold">Premise</div>
+							<WorldPremise key={bundle.name} premise={bundle.premise} />
 						</div>
 					)}
 
 					{(bundle.allowedHosts.length > 0 ||
 						bundle.privateHosts.length > 0) && (
 						<div className="space-y-1.5">
-							<div className="text-xs font-medium text-muted-foreground">
-								Hosts
-							</div>
+							<div className="font-serif text-base font-semibold">Hosts</div>
 							<div className="flex flex-wrap gap-1.5">
 								{bundle.allowedHosts.map((host) => (
-									<Badge key={host} variant="outline" className="font-mono">
+									<Badge
+										key={host}
+										variant="outline"
+										className="h-auto max-w-full whitespace-normal font-mono"
+									>
 										<Globe className="size-3 text-muted-foreground" />
 										{host}
 									</Badge>
 								))}
 								{bundle.privateHosts.map((host) => (
-									<Badge key={host} variant="secondary" className="font-mono">
+									<Badge
+										key={host}
+										variant="secondary"
+										className="h-auto max-w-full whitespace-normal font-mono"
+									>
 										<Lock className="size-3" />
 										{host}
 									</Badge>

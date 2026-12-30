@@ -14,7 +14,7 @@ import type {
 	WorldSourceStatus,
 	WorldSummary,
 } from '@alice/shared';
-import { parseRunTrace } from '@alice/shared';
+import { parseRunTrace, parseWorldSnapshot } from '@alice/shared';
 import { parseBundleData } from './parsers/parseBundle.ts';
 
 async function readErrorMessage(
@@ -115,6 +115,17 @@ export async function fetchRunDetail(id: string): Promise<{
 		trace: parseRunTrace(data),
 		activeRun: data.activeRun ?? null,
 	};
+}
+
+export async function fetchRunWorld(id: string, name: string) {
+	const { bundle, worldYaml } = await requestJson<{
+		bundle: unknown;
+		worldYaml: string | null;
+	}>(
+		`/api/runs/${encodeURIComponent(id)}/bundle`,
+		'Failed to load recorded world',
+	);
+	return bundle ? { world: parseWorldSnapshot(bundle, name), worldYaml } : null;
 }
 
 export async function startRun(body: {

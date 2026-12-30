@@ -8,6 +8,7 @@
 	},
 	"exports": {
 		".": "./src/index.ts",
+		"./vite": "./vite.ts",
 		"./styles/theme.css": "./src/styles/theme.css",
 		"./components/ui/*": "./src/components/ui/*.tsx",
 		"./components/*": "./src/components/*",
@@ -16,6 +17,9 @@
 	},
 	"dependencies": {
 		"@base-ui/react": "^1.10.0",
+		"@fontsource-variable/fraunces": "^6.0.1",
+		"@fontsource-variable/jetbrains-mono": "^6.0.0",
+		"@fontsource-variable/plus-jakarta-sans": "^6.0.1",
 		"class-variance-authority": "^0.7.1",
 		"cn": "^0.5.2",
 		"highlight.js": "^11.11.1",

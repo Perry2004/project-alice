@@ -274,7 +274,7 @@ function WorldEditorForm({
 						</div>
 					)}
 
-					<div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+					<div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_20rem]">
 						<div className="space-y-1.5">
 							<Label htmlFor="world-title">World Name</Label>
 							<Input
@@ -292,7 +292,7 @@ function WorldEditorForm({
 
 						<div className="space-y-1.5">
 							<Label htmlFor="world-clock-time">World Clock (UTC)</Label>
-							<div className="flex items-center gap-1.5">
+							<div className="flex flex-wrap items-center gap-1.5">
 								<Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
 									<PopoverTrigger
 										render={
@@ -336,7 +336,7 @@ function WorldEditorForm({
 										}))
 									}
 									aria-label="UTC time (HH:mm)"
-									className="w-28 font-mono text-xs"
+									className="w-26 font-mono text-xs"
 									required
 								/>
 								<Button
@@ -362,6 +362,7 @@ function WorldEditorForm({
 						<Label htmlFor="world-premise">Premise</Label>
 						<Textarea
 							id="world-premise"
+							className="max-h-52"
 							value={form.premise}
 							onChange={(e) =>
 								setForm((prev) => ({ ...prev, premise: e.target.value }))
@@ -432,6 +433,7 @@ function WorldEditorForm({
 					Cancel
 				</Button>
 				<Button
+					variant="gilt"
 					type="submit"
 					disabled={
 						saveMutation.isPending ||

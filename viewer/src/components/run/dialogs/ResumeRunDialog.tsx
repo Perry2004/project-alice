@@ -15,7 +15,6 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from '@alice/shared/components/ui/dialog';
-import { Input } from '@alice/shared/components/ui/input';
 import { Label } from '@alice/shared/components/ui/label';
 import {
 	Select,
@@ -27,6 +26,7 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Loader2, Play } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { RunModelFields } from '@/components/run/RunModelFields';
 import { resumeRun } from '@/lib/api';
 
 function coerceThinking(value: string | undefined): ThinkingLevel {
@@ -110,7 +110,7 @@ export function ResumeRunDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="sm:max-w-md">
+			<DialogContent className="sm:max-w-lg">
 				<DialogHeader>
 					<DialogTitle>Resume Session</DialogTitle>
 					<DialogDescription className="text-xs">
@@ -164,72 +164,18 @@ export function ResumeRunDialog({
 						</Select>
 					</div>
 
-					<div className="grid grid-cols-2 gap-3">
-						<div className="space-y-1.5">
-							<Label htmlFor="resume-model" className="text-xs">
-								Agent Model
-							</Label>
-							<Input
-								id="resume-model"
-								value={model}
-								onChange={(e) => setModel(e.target.value)}
-								placeholder={config?.model || 'default'}
-								className="h-8 text-xs font-mono"
-							/>
-						</div>
-						<div className="space-y-1.5">
-							<Label htmlFor="resume-thinking" className="text-xs">
-								Thinking
-							</Label>
-							<Select
-								value={thinking}
-								onValueChange={(v) => {
-									if (v) setThinking(v as ThinkingLevel);
-								}}
-							>
-								<SelectTrigger
-									id="resume-thinking"
-									className="w-full h-8 text-xs"
-								>
-									<SelectValue>{thinking}</SelectValue>
-								</SelectTrigger>
-								<SelectContent>
-									{THINKING_LEVELS.map((lvl) => (
-										<SelectItem key={lvl} value={lvl} className="text-xs">
-											{lvl}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-						</div>
-					</div>
-
-					<div className="grid grid-cols-2 gap-3">
-						<div className="space-y-1.5">
-							<Label htmlFor="resume-world-model" className="text-xs">
-								World Model
-							</Label>
-							<Input
-								id="resume-world-model"
-								value={worldModel}
-								onChange={(e) => setWorldModel(e.target.value)}
-								placeholder={config?.worldModel || 'default'}
-								className="h-8 text-xs font-mono"
-							/>
-						</div>
-						<div className="space-y-1.5">
-							<Label htmlFor="resume-decision-model" className="text-xs">
-								Decision Model
-							</Label>
-							<Input
-								id="resume-decision-model"
-								value={decisionModel}
-								onChange={(e) => setDecisionModel(e.target.value)}
-								placeholder={config?.decisionModel || 'same as agent'}
-								className="h-8 text-xs font-mono"
-							/>
-						</div>
-					</div>
+					<RunModelFields
+						mode="resume"
+						config={config}
+						model={model}
+						setModel={setModel}
+						worldModel={worldModel}
+						setWorldModel={setWorldModel}
+						decisionModel={decisionModel}
+						setDecisionModel={setDecisionModel}
+						thinking={thinking}
+						setThinking={setThinking}
+					/>
 
 					{resumeMutation.isError && (
 						<Alert variant="destructive">
@@ -250,7 +196,7 @@ export function ResumeRunDialog({
 						>
 							Cancel
 						</Button>
-						<Button type="submit" disabled={!canSubmit}>
+						<Button variant="gilt" type="submit" disabled={!canSubmit}>
 							{resumeMutation.isPending ? (
 								<Loader2 className="size-4 animate-spin" />
 							) : (

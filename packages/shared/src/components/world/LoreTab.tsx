@@ -1,17 +1,12 @@
-import type { ParsedBundle } from '@alice/shared';
-import { MarkdownView } from '@alice/shared';
-import { Alert, AlertDescription } from '@alice/shared/components/ui/alert';
-import { Badge } from '@alice/shared/components/ui/badge';
-import { Button } from '@alice/shared/components/ui/button';
-import {
-	Card,
-	CardContent,
-	CardHeader,
-	CardTitle,
-} from '@alice/shared/components/ui/card';
-import { Input } from '@alice/shared/components/ui/input';
 import { BookOpen, ChevronDown, ChevronUp, Lock, Search } from 'lucide-react';
 import { useState } from 'react';
+import type { ParsedBundle } from '../../lib/types.ts';
+import { MarkdownView } from '../MarkdownView.tsx';
+import { Alert, AlertDescription } from '../ui/alert.tsx';
+import { Badge } from '../ui/badge.tsx';
+import { Button } from '../ui/button.tsx';
+import { Card, CardContent, CardHeader, CardTitle } from '../ui/card.tsx';
+import { Input } from '../ui/input.tsx';
 
 const LORE_PREVIEW_CHARS = 240;
 
@@ -25,18 +20,31 @@ function truncateLorePreview(text: string): string {
 	return `${cut.trimEnd()}…`;
 }
 
-function LoreCard({ entry }: { entry: ParsedBundle['lore'][number] }) {
-	const [expanded, setExpanded] = useState(false);
+function LoreCard({
+	entry,
+	query,
+}: {
+	entry: ParsedBundle['lore'][number];
+	query: string;
+}) {
+	const [expanded, setExpanded] = useState(
+		() =>
+			Boolean(query) &&
+			entry.content.toLowerCase().includes(query) &&
+			!truncateLorePreview(entry.content).toLowerCase().includes(query),
+	);
 	const isLong = entry.content.trim().length > LORE_PREVIEW_CHARS;
 	const displayedContent =
 		!isLong || expanded ? entry.content : truncateLorePreview(entry.content);
 
 	return (
-		<Card>
-			<CardHeader className="pb-2">
-				<div className="flex items-center justify-between gap-2">
+		<Card size="sm" className="gap-2">
+			<CardHeader className="min-w-0">
+				<div className="flex flex-wrap items-center justify-between gap-2">
 					<div className="flex flex-wrap items-center gap-2 min-w-0">
-						<CardTitle className="font-mono text-sm">{entry.id}</CardTitle>
+						<CardTitle className="font-mono text-sm wrap-anywhere text-wonderland-teal">
+							{entry.id}
+						</CardTitle>
 						{entry.isPrivate && (
 							<Badge variant="secondary">
 								<Lock className="size-3" />
@@ -45,7 +53,11 @@ function LoreCard({ entry }: { entry: ParsedBundle['lore'][number] }) {
 						)}
 						{entry.isSecret && <Badge variant="destructive">secret</Badge>}
 						{entry.tags.map((tag) => (
-							<Badge key={tag} variant="outline" className="font-mono">
+							<Badge
+								key={tag}
+								variant="outline"
+								className="h-auto max-w-full whitespace-normal font-mono wrap-anywhere"
+							>
 								{tag}
 							</Badge>
 						))}
@@ -105,6 +117,8 @@ export function LoreTab({
 			<div className="relative max-w-sm">
 				<Search className="size-4 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
 				<Input
+					type="search"
+					aria-label="Search lore"
 					value={search}
 					onChange={(e) => onSearchChange(e.target.value)}
 					placeholder="Search lore entries..."
@@ -122,7 +136,7 @@ export function LoreTab({
 			) : (
 				<div className="space-y-3">
 					{filtered.map((entry) => (
-						<LoreCard key={entry.id} entry={entry} />
+						<LoreCard key={`${entry.id}:${q}`} entry={entry} query={q} />
 					))}
 				</div>
 			)}

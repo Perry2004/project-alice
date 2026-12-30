@@ -34,7 +34,11 @@
 	},
 	"overrides": [
 		{
-			"includes": ["viewer/src/**/*.tsx", "packages/shared/src/**/*.tsx"],
+			"includes": [
+				"viewer/src/**/*.tsx",
+				"packages/shared/src/**/*.tsx",
+				"web/src/**/*.tsx"
+			],
 			"linter": {
 				"rules": {
 					"complexity": {
