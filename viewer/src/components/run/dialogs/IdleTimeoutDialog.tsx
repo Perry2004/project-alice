@@ -1,14 +1,14 @@
-import { Clock, Loader2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { Button } from '@/components/ui/button';
+import type { ActiveRunState } from '@alice/shared';
+import { Button } from '@alice/shared/components/ui/button';
 import {
 	Dialog,
 	DialogContent,
 	DialogFooter,
 	DialogHeader,
 	DialogTitle,
-} from '@/components/ui/dialog';
-import type { ActiveRunState } from '@/lib/types';
+} from '@alice/shared/components/ui/dialog';
+import { Clock, Loader2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 
 const WARN_BEFORE_TIMEOUT_MS = 2 * 60 * 1000;
 

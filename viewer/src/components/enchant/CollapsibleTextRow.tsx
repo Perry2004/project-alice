@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { CodeBlock, MarkdownView } from '@alice/shared';
 import {
 	TraceCollapsible,
 	TraceCollapsibleContent,
@@ -7,9 +7,8 @@ import {
 	TraceIcon,
 	TraceLine,
 	TraceTitle,
-} from '@/components/ui/trace';
-import { CodeBlock } from '../CodeBlock.tsx';
-import { MarkdownView } from '../MarkdownView.tsx';
+} from '@alice/shared/components/ui/trace';
+import { useEffect, useState } from 'react';
 
 export function CollapsibleTextRow({
 	icon,

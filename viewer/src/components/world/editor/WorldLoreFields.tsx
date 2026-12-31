@@ -1,9 +1,9 @@
+import { Button } from '@alice/shared/components/ui/button';
+import { Checkbox } from '@alice/shared/components/ui/checkbox';
+import { Input } from '@alice/shared/components/ui/input';
+import { Label } from '@alice/shared/components/ui/label';
+import { Textarea } from '@alice/shared/components/ui/textarea';
 import { Plus, Trash2 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
 import type { LoreDraftItem } from './worldFormUtils.ts';
 
 interface WorldLoreFieldsProps {

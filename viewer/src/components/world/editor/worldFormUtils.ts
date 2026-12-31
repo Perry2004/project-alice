@@ -1,4 +1,4 @@
-import type { WorldSource } from '@/lib/types';
+import type { WorldSource } from '@alice/shared';
 
 export const WORLD_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const LORE_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/i;

@@ -1,11 +1,10 @@
-import { useMutation } from '@tanstack/react-query';
-import { AlertCircle, Clock, FastForward, Loader2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import type { ActiveRunState } from '@alice/shared';
+import { formatUtcTimestamp } from '@alice/shared';
+import { Alert, AlertDescription } from '@alice/shared/components/ui/alert';
+import { Badge } from '@alice/shared/components/ui/badge';
+import { Button } from '@alice/shared/components/ui/button';
+import { Input } from '@alice/shared/components/ui/input';
+import { Label } from '@alice/shared/components/ui/label';
 import {
 	Popover,
 	PopoverContent,
@@ -13,16 +12,17 @@ import {
 	PopoverHeader,
 	PopoverTitle,
 	PopoverTrigger,
-} from '@/components/ui/popover';
-import { Textarea } from '@/components/ui/textarea';
+} from '@alice/shared/components/ui/popover';
+import { Textarea } from '@alice/shared/components/ui/textarea';
 import {
 	Tooltip,
 	TooltipContent,
 	TooltipTrigger,
-} from '@/components/ui/tooltip';
+} from '@alice/shared/components/ui/tooltip';
+import { useMutation } from '@tanstack/react-query';
+import { AlertCircle, Clock, FastForward, Loader2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { advanceRunTime } from '@/lib/api';
-import type { ActiveRunState } from '@/lib/types';
-import { formatUtcTimestamp } from '@/lib/utils';
 
 const QUICK_PRESETS = ['+30m', '+2h', '+1d', '+7d'] as const;
 
@@ -102,12 +102,16 @@ export function TimeJumpPopover({
 								size="sm"
 								variant="outline"
 								disabled={!isIdle}
-								className="font-mono text-xs gap-1.5"
+								aria-label={clockLabel}
+								className="font-mono text-xs gap-1.5 max-[360px]:px-1.5"
 							/>
 						}
 					>
 						<Clock className="size-3.5 text-muted-foreground" />
-						<span>{clockLabel}</span>
+						<span className="hidden min-[440px]:inline">{clockLabel}</span>
+						<span className="min-[440px]:hidden">
+							{liveClockMs !== undefined ? clockLabel.slice(11) : clockLabel}
+						</span>
 					</PopoverTrigger>
 				</TooltipTrigger>
 				<TooltipContent>
@@ -117,7 +121,10 @@ export function TimeJumpPopover({
 				</TooltipContent>
 			</Tooltip>
 
-			<PopoverContent align="end" className="w-80">
+			<PopoverContent
+				align="end"
+				className="w-80 max-w-[calc(100vw-1.5rem)] max-h-(--available-height) overflow-y-auto"
+			>
 				<PopoverHeader>
 					<div className="flex items-center justify-between gap-2">
 						<PopoverTitle className="flex items-center gap-1.5 text-sm">
@@ -222,6 +229,7 @@ export function TimeJumpPopover({
 						</Button>
 						<Button
 							type="submit"
+							variant="gilt"
 							size="sm"
 							disabled={!isIdle || !timeInput.trim() || mutation.isPending}
 						>

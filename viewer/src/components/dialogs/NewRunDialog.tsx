@@ -1,3 +1,27 @@
+import type {
+	ActiveRunState,
+	PublicAppConfig,
+	ThinkingLevel,
+	WorldSummary,
+} from '@alice/shared';
+import { Alert, AlertDescription } from '@alice/shared/components/ui/alert';
+import { Button } from '@alice/shared/components/ui/button';
+import {
+	Dialog,
+	DialogContent,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from '@alice/shared/components/ui/dialog';
+import { Label } from '@alice/shared/components/ui/label';
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from '@alice/shared/components/ui/select';
+import { Textarea } from '@alice/shared/components/ui/textarea';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
 	AlertCircle,
@@ -8,33 +32,8 @@ import {
 	Sparkles,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
-import {
-	Dialog,
-	DialogContent,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-} from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
+import { RunModelFields } from '@/components/run/RunModelFields';
 import { startRun } from '@/lib/api';
-import {
-	type ActiveRunState,
-	type PublicAppConfig,
-	THINKING_LEVELS,
-	type ThinkingLevel,
-	type WorldSummary,
-} from '@/lib/types';
 
 export interface NewRunInitialValues {
 	world?: string | null;
@@ -157,7 +156,7 @@ export function NewRunDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="sm:max-w-md">
+			<DialogContent className="sm:max-w-lg">
 				<DialogHeader>
 					<DialogTitle>
 						{initialValues?.isRerun ? 'Re-run From Scratch' : 'New Run'}
@@ -219,7 +218,7 @@ export function NewRunDialog({
 							</Alert>
 						)}
 						<div className="space-y-1.5">
-							<Label>World</Label>
+							<Label htmlFor="new-run-world">World</Label>
 							<Select
 								value={world}
 								onValueChange={(v) => {
@@ -229,7 +228,7 @@ export function NewRunDialog({
 									}
 								}}
 							>
-								<SelectTrigger className="w-full text-xs">
+								<SelectTrigger id="new-run-world" className="w-full text-xs">
 									<SelectValue placeholder="Select a world">
 										{enchantedWorlds.find((w) => w.name === world)?.title ??
 											world}
@@ -262,6 +261,7 @@ export function NewRunDialog({
 						<div>
 							<button
 								type="button"
+								aria-expanded={showAdvanced}
 								onClick={() => setShowAdvanced((v) => !v)}
 								className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
 							>
@@ -274,90 +274,19 @@ export function NewRunDialog({
 							</button>
 
 							{showAdvanced && (
-								<div className="mt-2.5 space-y-3 rounded-md border p-3">
-									<div className="grid grid-cols-2 gap-3">
-										<div className="space-y-1">
-											<Label htmlFor="new-run-model" className="text-xs">
-												Agent Model
-											</Label>
-											<Input
-												id="new-run-model"
-												value={model}
-												onChange={(e) => setModel(e.target.value)}
-												placeholder={config?.model || 'default'}
-												className="h-8 text-xs font-mono"
-											/>
-										</div>
-										<div className="space-y-1">
-											<Label htmlFor="new-run-thinking" className="text-xs">
-												Thinking
-											</Label>
-											<Select
-												value={thinking || '__default__'}
-												onValueChange={(v) => {
-													setThinking(
-														v && v !== '__default__'
-															? (v as ThinkingLevel)
-															: '',
-													);
-												}}
-											>
-												<SelectTrigger
-													id="new-run-thinking"
-													className="w-full h-8 text-xs"
-												>
-													<SelectValue>
-														{thinking ||
-															`Default (${config?.thinking ?? 'low'})`}
-													</SelectValue>
-												</SelectTrigger>
-												<SelectContent>
-													<SelectItem value="__default__" className="text-xs">
-														Default ({config?.thinking ?? 'low'})
-													</SelectItem>
-													{THINKING_LEVELS.map((lvl) => (
-														<SelectItem
-															key={lvl}
-															value={lvl}
-															className="text-xs"
-														>
-															{lvl}
-														</SelectItem>
-													))}
-												</SelectContent>
-											</Select>
-										</div>
-									</div>
-
-									<div className="grid grid-cols-2 gap-3">
-										<div className="space-y-1">
-											<Label htmlFor="new-run-world-model" className="text-xs">
-												World Model
-											</Label>
-											<Input
-												id="new-run-world-model"
-												value={worldModel}
-												onChange={(e) => setWorldModel(e.target.value)}
-												placeholder={config?.worldModel || 'default'}
-												className="h-8 text-xs font-mono"
-											/>
-										</div>
-										<div className="space-y-1">
-											<Label
-												htmlFor="new-run-decision-model"
-												className="text-xs"
-											>
-												Decision Model
-											</Label>
-											<Input
-												id="new-run-decision-model"
-												value={decisionModel}
-												onChange={(e) => setDecisionModel(e.target.value)}
-												placeholder={config?.decisionModel || 'same as agent'}
-												className="h-8 text-xs font-mono"
-											/>
-										</div>
-									</div>
+								<div className="mt-2.5 rounded-lg border bg-muted/25 p-3">
+									<RunModelFields
+										mode="new-run"
+										config={config}
+										model={model}
+										setModel={setModel}
+										worldModel={worldModel}
+										setWorldModel={setWorldModel}
+										decisionModel={decisionModel}
+										setDecisionModel={setDecisionModel}
+										thinking={thinking}
+										setThinking={setThinking}
+									/>
 								</div>
 							)}
 						</div>
@@ -381,7 +310,7 @@ export function NewRunDialog({
 							>
 								Cancel
 							</Button>
-							<Button type="submit" disabled={!canSubmit}>
+							<Button variant="gilt" type="submit" disabled={!canSubmit}>
 								{startMutation.isPending ? (
 									<Loader2 className="size-4 animate-spin" />
 								) : (

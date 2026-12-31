@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { sharedUiChunk } from '@alice/shared/vite';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
@@ -10,6 +11,9 @@ export default defineConfig({
 		alias: {
 			'@': path.resolve(__dirname, './src'),
 		},
+	},
+	build: {
+		rollupOptions: { output: { manualChunks: sharedUiChunk } },
 	},
 	server: {
 		host: '127.0.0.1',

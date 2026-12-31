@@ -1,33 +1,33 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, CalendarIcon, Clock, Loader2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
-import { Calendar } from '@/components/ui/calendar';
+import type { ParsedBundle, WorldSummary } from '@alice/shared';
+import { Alert, AlertDescription } from '@alice/shared/components/ui/alert';
+import { Button } from '@alice/shared/components/ui/button';
+import { Calendar } from '@alice/shared/components/ui/calendar';
 import {
 	Dialog,
 	DialogContent,
 	DialogFooter,
 	DialogHeader,
 	DialogTitle,
-} from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+} from '@alice/shared/components/ui/dialog';
+import { Input } from '@alice/shared/components/ui/input';
+import { Label } from '@alice/shared/components/ui/label';
 import {
 	Popover,
 	PopoverContent,
 	PopoverTrigger,
-} from '@/components/ui/popover';
+} from '@alice/shared/components/ui/popover';
 import {
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-} from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
+} from '@alice/shared/components/ui/select';
+import { Textarea } from '@alice/shared/components/ui/textarea';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertCircle, CalendarIcon, Clock, Loader2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createWorld, fetchWorldDetail, updateWorld } from '@/lib/api';
-import type { ParsedBundle, WorldSummary } from '@/lib/types';
 import { WorldLoreFields } from './WorldLoreFields.tsx';
 import { WorldRoutingFields } from './WorldRoutingFields.tsx';
 import {
@@ -274,7 +274,7 @@ function WorldEditorForm({
 						</div>
 					)}
 
-					<div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+					<div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_20rem]">
 						<div className="space-y-1.5">
 							<Label htmlFor="world-title">World Name</Label>
 							<Input
@@ -292,7 +292,7 @@ function WorldEditorForm({
 
 						<div className="space-y-1.5">
 							<Label htmlFor="world-clock-time">World Clock (UTC)</Label>
-							<div className="flex items-center gap-1.5">
+							<div className="flex flex-wrap items-center gap-1.5">
 								<Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
 									<PopoverTrigger
 										render={
@@ -336,7 +336,7 @@ function WorldEditorForm({
 										}))
 									}
 									aria-label="UTC time (HH:mm)"
-									className="w-28 font-mono text-xs"
+									className="w-26 font-mono text-xs"
 									required
 								/>
 								<Button
@@ -362,6 +362,7 @@ function WorldEditorForm({
 						<Label htmlFor="world-premise">Premise</Label>
 						<Textarea
 							id="world-premise"
+							className="max-h-52"
 							value={form.premise}
 							onChange={(e) =>
 								setForm((prev) => ({ ...prev, premise: e.target.value }))
@@ -432,6 +433,7 @@ function WorldEditorForm({
 					Cancel
 				</Button>
 				<Button
+					variant="gilt"
 					type="submit"
 					disabled={
 						saveMutation.isPending ||

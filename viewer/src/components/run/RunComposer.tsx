@@ -1,7 +1,7 @@
+import type { ActiveRunState } from '@alice/shared';
+import { Button } from '@alice/shared/components/ui/button';
+import { Textarea } from '@alice/shared/components/ui/textarea';
 import { Loader2, Send, Square } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Textarea } from '@/components/ui/textarea';
-import type { ActiveRunState } from '@/lib/types';
 
 const COMPOSER_PLACEHOLDER: Record<ActiveRunState['status'], string> = {
 	booting: 'Booting VM...',
@@ -29,8 +29,8 @@ export function RunComposer({
 	isAborting: boolean;
 }) {
 	return (
-		<div className="shrink-0 border-t bg-background/95 backdrop-blur px-6 py-3">
-			<div className="max-w-4xl mx-auto flex items-end gap-2">
+		<div className="shrink-0 border-t border-wonderland-gold/35 bg-background/85 py-3 backdrop-blur-md">
+			<div className="mx-auto flex max-w-4xl items-end gap-2 px-4 sm:px-6">
 				<Textarea
 					value={draft}
 					onChange={(e) => onDraftChange(e.target.value)}
@@ -47,7 +47,8 @@ export function RunComposer({
 					disabled={status !== 'idle' || isSending}
 					placeholder={COMPOSER_PLACEHOLDER[status]}
 					rows={2}
-					className="min-h-11 max-h-36 resize-none"
+					aria-label="Prompt"
+					className="min-h-11 max-h-36 resize-none bg-card"
 				/>
 				{status === 'running' ? (
 					<Button
@@ -62,6 +63,7 @@ export function RunComposer({
 				) : (
 					<Button
 						disabled={status !== 'idle' || !draft.trim() || isSending}
+						variant="gilt"
 						onClick={onSend}
 						className="shrink-0"
 					>

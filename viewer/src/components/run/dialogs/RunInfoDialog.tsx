@@ -1,18 +1,18 @@
+import type { RunTrace } from '@alice/shared';
+import {
+	formatDuration,
+	formatIsoShort,
+	formatNumber,
+	WorldPremise,
+} from '@alice/shared';
 import {
 	Dialog,
 	DialogContent,
 	DialogDescription,
 	DialogHeader,
 	DialogTitle,
-} from '@/components/ui/dialog';
-import { Separator } from '@/components/ui/separator';
-import type { RunTrace } from '@/lib/types';
-import {
-	formatDuration,
-	formatIsoShort,
-	formatNumber,
-	formatPremise,
-} from '@/lib/utils';
+} from '@alice/shared/components/ui/dialog';
+import { Separator } from '@alice/shared/components/ui/separator';
 import { formatBytes } from './FreeDiskDialog.tsx';
 
 function InfoField({
@@ -45,7 +45,7 @@ export function RunInfoDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
+			<DialogContent className="sm:max-w-xl max-h-[85dvh] overflow-y-auto">
 				<DialogHeader className="min-w-0">
 					<DialogTitle>Run Details</DialogTitle>
 					<DialogDescription className="font-mono text-xs wrap-anywhere">
@@ -56,12 +56,10 @@ export function RunInfoDialog({
 				{worldPremise && (
 					<>
 						<div className="min-w-0 space-y-1.5 text-sm">
-							<div className="text-xs font-medium text-muted-foreground">
+							<div className="font-serif text-base font-semibold">
 								World Premise
 							</div>
-							<p className="leading-relaxed text-foreground whitespace-pre-line wrap-anywhere">
-								{formatPremise(worldPremise)}
-							</p>
+							<WorldPremise key={trace.id} premise={worldPremise} />
 						</div>
 						<Separator />
 					</>
@@ -110,7 +108,7 @@ export function RunInfoDialog({
 					<>
 						<Separator />
 						<div className="min-w-0 space-y-2.5">
-							<div className="text-xs font-medium text-muted-foreground">
+							<div className="font-serif text-base font-semibold">
 								VM Environment
 							</div>
 							<dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-xs min-w-0">

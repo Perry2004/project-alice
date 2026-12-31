@@ -1,43 +1,44 @@
-import { useMutation } from '@tanstack/react-query';
+import type { ActiveRunState, PublicAppConfig, RunTrace } from '@alice/shared';
+import {
+	availableRunTab,
+	cn,
+	RunMetrics,
+	RunPausedPill,
+	RunTabs,
+	RunWorld,
+	WorldPremise,
+} from '@alice/shared';
+import { Alert, AlertDescription } from '@alice/shared/components/ui/alert';
+import { Button } from '@alice/shared/components/ui/button';
+import { ScrollArea } from '@alice/shared/components/ui/scroll-area';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { AlertCircle, ArrowDown } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import { Tabs, TabsContent } from '@/components/ui/tabs';
+import { useEffect, useState } from 'react';
 import { useRunStream } from '@/hooks/use-run-stream';
 import { useStickToBottom } from '@/hooks/use-stick-to-bottom';
 import {
 	abortRun,
 	endRun,
+	fetchRunWorld,
 	freeRunDisk,
 	keepAliveRun,
 	sendRunMessage,
 } from '@/lib/api';
-import { type RunTab, useUiStore } from '@/lib/store';
-import type {
-	ActiveRunState,
-	ImageAttachment,
-	PublicAppConfig,
-	RunTrace,
-} from '@/lib/types';
-import { cn } from '@/lib/utils';
+import { useUiStore } from '@/lib/store';
 import { FreeDiskDialog } from './dialogs/FreeDiskDialog.tsx';
 import { IdleTimeoutDialog } from './dialogs/IdleTimeoutDialog.tsx';
 import { ResumeRunDialog } from './dialogs/ResumeRunDialog.tsx';
 import { RunInfoDialog } from './dialogs/RunInfoDialog.tsx';
-import { ZoomImageDialog } from './dialogs/ZoomImageDialog.tsx';
 import { RunComposer } from './RunComposer.tsx';
-import { RunHeader, RunHeaderMeta } from './RunHeader.tsx';
-import { RunPausedPill, RunTabsHeader } from './RunViewControls.tsx';
-import { RunTimeline } from './timeline/RunTimeline.tsx';
-import { WorldPagesPanel } from './WorldPagesPanel.tsx';
+import { RunHeader } from './RunHeader.tsx';
+import { LiveContinuation } from './timeline/LiveContinuation.tsx';
 
 interface RunViewProps {
 	trace: RunTrace;
 	activeRun: ActiveRunState | null;
 	globalActiveRun: ActiveRunState | null;
 	config?: PublicAppConfig;
+	worldTitle?: string;
 	worldPremise?: string;
 	onOpenBundle: (worldName: string) => void;
 	onRunUpdated: () => void;
@@ -45,43 +46,12 @@ interface RunViewProps {
 	onDeleteRun: (runId: string) => void;
 }
 
-function groupDecisionsByTurn(
-	decisions: NonNullable<RunTrace['worldState']>['decisions'],
-	turns: RunTrace['turns'],
-) {
-	const map = new Map<number, typeof decisions>();
-	if (decisions.length === 0 || turns.length === 0) return map;
-
-	const turnsWithTs = turns.map((turn) => ({
-		index: turn.index,
-		ts: turn.timestamp ? Date.parse(turn.timestamp) : Number.NaN,
-	}));
-
-	for (const d of decisions) {
-		let targetIndex = d.turnIndex;
-		if (targetIndex === undefined) {
-			const ts = Date.parse(d.at);
-			targetIndex = turnsWithTs[0]?.index ?? 1;
-			if (!Number.isNaN(ts)) {
-				for (const t of turnsWithTs) {
-					if (!Number.isNaN(t.ts) && t.ts <= ts) {
-						targetIndex = t.index;
-					}
-				}
-			}
-		}
-		const bucket = map.get(targetIndex);
-		if (bucket) bucket.push(d);
-		else map.set(targetIndex, [d]);
-	}
-	return map;
-}
-
 export function RunView({
 	trace,
 	activeRun,
 	globalActiveRun,
 	config,
+	worldTitle,
 	worldPremise,
 	onOpenBundle,
 	onRunUpdated,
@@ -101,15 +71,10 @@ export function RunView({
 	const stickToBottom = useUiStore((s) => s.runStickToBottom);
 	const setStickToBottom = useUiStore((s) => s.setRunStickToBottom);
 
-	const [zoomImage, setZoomImage] = useState<ImageAttachment | null>(null);
 	const [infoOpen, setInfoOpen] = useState(false);
 	const [resumeOpen, setResumeOpen] = useState(false);
 	const [freeDiskOpen, setFreeDiskOpen] = useState(false);
-	const [premiseExpanded, setPremiseExpanded] = useState(false);
 	const [draft, setDraft] = useState('');
-	const [selectedWorldPageUrl, setSelectedWorldPageUrl] = useState<
-		string | undefined
-	>(undefined);
 	const [pauseElapsedMs, setPauseElapsedMs] = useState(0);
 	const [endError, setEndError] = useState<string | null>(null);
 
@@ -129,10 +94,26 @@ export function RunView({
 		onRunUpdated,
 	});
 
-	const worldPagesCount = trace.worldState?.pages.length ?? 0;
-	const worldPagesEmpty = worldPagesCount === 0;
-	const effectiveTab: RunTab =
-		activeTab === 'world-pages' && worldPagesEmpty ? 'trace' : activeTab;
+	const hasRecording = Boolean(
+		trace.hasBundleSnapshot || trace.worldState?.sourceHash,
+	);
+	const snapshot = useQuery({
+		queryKey: [
+			'run-world',
+			trace.id,
+			trace.meta?.resumeCount,
+			trace.worldState?.sourceHash,
+		],
+		queryFn: () =>
+			fetchRunWorld(trace.id, trace.world ?? worldTitle ?? 'World'),
+		enabled: hasRecording,
+		staleTime: Infinity,
+	});
+	const recorded = snapshot.data;
+	const premise = hasRecording ? recorded?.world.premise : worldPremise;
+	const effectiveTab = availableRunTab(activeTab, trace);
+	const model =
+		trace.model && trace.model !== 'unknown' ? trace.model : liveState?.model;
 
 	const { viewportRef, contentRef, showScrollToBottom, scrollToBottom } =
 		useStickToBottom(isLiveRun && effectiveTab === 'trace', {
@@ -141,7 +122,6 @@ export function RunView({
 		});
 
 	useEffect(() => {
-		setPremiseExpanded(false);
 		setDraft('');
 		setEndError(null);
 	}, [trace.id]);
@@ -157,33 +137,6 @@ export function RunView({
 		const id = window.setInterval(update, 250);
 		return () => window.clearInterval(id);
 	}, [liveState?.vmPaused, liveState?.vmPausedSince]);
-
-	const pagesByUrl = useMemo(() => {
-		const map = new Map<
-			string,
-			NonNullable<RunTrace['worldState']>['pages'][number]
-		>();
-		for (const page of trace.worldState?.pages ?? []) {
-			map.set(page.url, page);
-		}
-		return map;
-	}, [trace.worldState?.pages]);
-
-	const turnTimingsByIndex = useMemo(() => {
-		const map = new Map<
-			number,
-			{ guestMs: number; realMs: number; pausedMs: number }
-		>();
-		for (const timing of trace.worldState?.turnTimings ?? []) {
-			map.set(timing.turnIndex, timing);
-		}
-		return map;
-	}, [trace.worldState?.turnTimings]);
-
-	const decisionsByTurnIndex = useMemo(
-		() => groupDecisionsByTurn(trace.worldState?.decisions ?? [], trace.turns),
-		[trace.worldState?.decisions, trace.turns],
-	);
 
 	const sendMutation = useMutation({
 		mutationFn: (msg: string) => sendRunMessage(trace.id, msg),
@@ -253,6 +206,7 @@ export function RunView({
 				<ScrollArea className="h-full" viewportRef={viewportRef}>
 					<div ref={contentRef}>
 						<RunHeader
+							worldTitle={recorded?.world.title || worldTitle}
 							trace={trace}
 							isLiveRun={isLiveRun}
 							hasOtherActiveRun={hasOtherActiveRun}
@@ -278,7 +232,7 @@ export function RunView({
 
 						<div
 							className={cn(
-								'max-w-4xl mx-auto px-6 pt-3 pb-6 space-y-5',
+								'mx-auto max-w-4xl space-y-5 px-4 pt-3 pb-6 sm:px-6',
 								isLiveRun &&
 									liveState?.vmPaused &&
 									effectiveTab === 'trace' &&
@@ -292,72 +246,64 @@ export function RunView({
 								</Alert>
 							)}
 
-							<RunHeaderMeta
-								guestDurationMs={trace.guestDurationMs}
-								worldPremise={worldPremise}
-								premiseExpanded={premiseExpanded}
-								onTogglePremise={() => setPremiseExpanded((v) => !v)}
+							<div className="space-y-3">
+								<RunMetrics trace={trace} model={model} />
+								{recorded ? (
+									<RunWorld
+										key={trace.id}
+										name={trace.world ?? recorded.world.title}
+										{...recorded}
+									/>
+								) : premise ? (
+									<WorldPremise key={trace.id} premise={premise} />
+								) : hasRecording && !snapshot.isLoading ? (
+									<p className="text-sm text-muted-foreground">
+										{snapshot.isError
+											? 'Could not load the recorded world.'
+											: 'This recording has no matching world snapshot.'}
+									</p>
+								) : null}
+							</div>
+							<RunTabs
+								key={trace.id}
+								trace={trace}
+								activeTab={effectiveTab}
+								onTabChange={setActiveTab}
+								showThinking={showThinking}
+								setShowThinking={setShowThinking}
+								showTools={showTools}
+								setShowTools={setShowTools}
+								showSystem={showSystem}
+								setShowSystem={setShowSystem}
+								expandAll={expandAll}
+								toggleExpandAll={toggleExpandAll}
+								hasLiveContinuation={
+									isLiveRun &&
+									(liveState?.status === 'running' || hasLiveContent)
+								}
+								renderLive={(context) =>
+									isLiveRun && (
+										<LiveContinuation
+											{...context}
+											liveState={liveState}
+											liveTurn={liveTurn}
+											hasLiveContent={hasLiveContent}
+											showThinking={showThinking}
+											showTools={showTools}
+											showSystem={showSystem}
+											expandAll={expandAll}
+										/>
+									)
+								}
 							/>
-
-							<Tabs
-								value={effectiveTab}
-								onValueChange={(v) => setActiveTab(v as RunTab)}
-								className="gap-5"
-							>
-								<RunTabsHeader
-									effectiveTab={effectiveTab}
-									turnsCount={trace.turns.length}
-									worldPagesCount={worldPagesCount}
-									showThinking={showThinking}
-									setShowThinking={setShowThinking}
-									showTools={showTools}
-									setShowTools={setShowTools}
-									showSystem={showSystem}
-									setShowSystem={setShowSystem}
-									expandAll={expandAll}
-									toggleExpandAll={toggleExpandAll}
-								/>
-
-								<TabsContent value="trace" className="space-y-6">
-									<RunTimeline
-										trace={trace}
-										isLiveRun={isLiveRun}
-										liveState={liveState}
-										liveTurn={liveTurn}
-										hasLiveContent={hasLiveContent}
-										showThinking={showThinking}
-										showTools={showTools}
-										showSystem={showSystem}
-										expandAll={expandAll}
-										pagesByUrl={pagesByUrl}
-										turnTimingsByIndex={turnTimingsByIndex}
-										decisionsByTurnIndex={decisionsByTurnIndex}
-										onZoomImage={setZoomImage}
-									/>
-								</TabsContent>
-
-								<TabsContent value="world-pages">
-									<WorldPagesPanel
-										pages={trace.worldState?.pages ?? []}
-										trace={trace}
-										selectedUrl={selectedWorldPageUrl}
-										onSelectUrl={setSelectedWorldPageUrl}
-									/>
-								</TabsContent>
-							</Tabs>
 						</div>
 					</div>
-
-					<ZoomImageDialog
-						image={zoomImage}
-						onClose={() => setZoomImage(null)}
-					/>
 
 					<RunInfoDialog
 						open={infoOpen}
 						onOpenChange={setInfoOpen}
 						trace={trace}
-						worldPremise={worldPremise}
+						worldPremise={premise}
 					/>
 
 					<ResumeRunDialog

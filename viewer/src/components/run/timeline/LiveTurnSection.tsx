@@ -1,7 +1,23 @@
-import { Brain, Loader2, RotateCw, User } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
-import { Card, CardContent } from '@/components/ui/card';
-import { Separator } from '@/components/ui/separator';
+import type {
+	ActiveRunState,
+	ImageAttachment,
+	LiveToolItem,
+	LiveTurnSnapshot,
+	LiveWorldEvent,
+	RenderedWorldPage,
+	ToolBlock,
+} from '@alice/shared';
+import {
+	formatDuration,
+	formatErrorMessage,
+	MarkdownView,
+	parseLiveToolResult,
+	SystemEventRow,
+	ToolSection,
+	TurnDivider,
+	UserPrompt,
+} from '@alice/shared';
+import { Card, CardContent } from '@alice/shared/components/ui/card';
 import {
 	Trace,
 	TraceCollapsible,
@@ -11,21 +27,9 @@ import {
 	TraceIcon,
 	TraceLine,
 	TraceTitle,
-} from '@/components/ui/trace';
-import { parseLiveToolResult } from '@/lib/parsers/parseRun';
-import type {
-	ActiveRunState,
-	ImageAttachment,
-	LiveToolItem,
-	LiveTurnSnapshot,
-	LiveWorldEvent,
-	RenderedWorldPage,
-	ToolBlock,
-} from '@/lib/types';
-import { formatDuration, formatErrorMessage } from '@/lib/utils';
-import { MarkdownView } from '../../MarkdownView.tsx';
-import { SystemEventRow } from '../blocks/SystemEventRow.tsx';
-import { ToolSection } from '../blocks/ToolSection.tsx';
+} from '@alice/shared/components/ui/trace';
+import { Brain, Loader2, RotateCw } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 
 function toToolBlock(
 	tool: LiveToolItem,
@@ -163,24 +167,9 @@ export function LiveTurnSection({
 
 	return (
 		<section className="space-y-3">
-			{showDivider && <Separator className="mb-6" />}
+			{showDivider && <TurnDivider />}
 			{!hideUserPrompt && liveTurn.userPrompt && (
-				<div className="space-y-2">
-					<div className="flex items-center gap-2 text-xs font-mono text-muted-foreground">
-						<User
-							className="size-3.5 text-wonderland-indigo"
-							strokeWidth={1.75}
-						/>
-						<span className="font-semibold text-foreground">User</span>
-					</div>
-					<Card className="border-primary/20 bg-secondary/45 dark:bg-secondary/35">
-						<CardContent>
-							<p className="text-sm leading-relaxed whitespace-pre-wrap">
-								{liveTurn.userPrompt}
-							</p>
-						</CardContent>
-					</Card>
-				</div>
+				<UserPrompt text={liveTurn.userPrompt} />
 			)}
 
 			{isWorking && (

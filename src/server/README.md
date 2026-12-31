@@ -20,6 +20,7 @@ Legacy flat `.alice/runs/<runId>.*` files remain readable via `resolveRunPaths()
 
 - `GET /api/runs`, `POST /api/runs` -- List runs and start a new run.
 - `GET /api/runs/:id`, `DELETE /api/runs/:id` -- Inspect or delete a run.
+- `GET /api/runs/:id/bundle` -- Read the recorded world snapshot and matching source YAML when available.
 - `GET /api/runs/:id/stream` -- SSE stream for live run events.
 - `POST /api/runs/:id/messages`, `POST /api/runs/:id/abort`, `POST /api/runs/:id/end` -- Send a prompt, abort the current turn, or end the session.
 - `POST /api/runs/:id/resume` -- Resume an ended run in-place.

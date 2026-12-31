@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import { THINKING_LEVELS } from '../../config.ts';
+import { readRunWorld } from '../../runs/worldSnapshot.ts';
 import {
 	abortRunTurn,
 	advanceRunTime,
@@ -80,6 +81,12 @@ export function createRunRoutes() {
 		const detail = readRunDetail(runId, getActiveRunState());
 		if (!detail) return c.json({ error: 'Run not found' }, 404);
 		return c.json(detail);
+	});
+
+	app.get('/:id/bundle', (c) => {
+		const runId = requireRunId(c.req.param('id'));
+		const { bundle, source, worldYaml } = readRunWorld(runId, REPO_ROOT);
+		return c.json({ bundle: bundle ?? source, worldYaml });
 	});
 
 	app.get('/:id/stream', (c) => {

@@ -1,3 +1,25 @@
+import type { EnchantTrace } from '@alice/shared';
+import {
+	formatDuration,
+	formatNumber,
+	formatTimeOnly,
+	MarkdownView,
+} from '@alice/shared';
+import { Alert, AlertDescription } from '@alice/shared/components/ui/alert';
+import { Badge } from '@alice/shared/components/ui/badge';
+import { Card, CardContent } from '@alice/shared/components/ui/card';
+import { Separator } from '@alice/shared/components/ui/separator';
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from '@alice/shared/components/ui/tooltip';
+import {
+	Trace,
+	TraceIcon,
+	TraceLine,
+	TraceTitle,
+} from '@alice/shared/components/ui/trace';
 import {
 	AlertCircle,
 	Archive,
@@ -6,19 +28,6 @@ import {
 	ShieldCheck,
 	Wrench,
 } from 'lucide-react';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
-import { Card, CardContent } from '@/components/ui/card';
-import { Separator } from '@/components/ui/separator';
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from '@/components/ui/tooltip';
-import { Trace, TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace';
-import type { EnchantTrace } from '@/lib/types';
-import { formatDuration, formatNumber, formatTimeOnly } from '@/lib/utils';
-import { MarkdownView } from '../MarkdownView.tsx';
 import { CollapsibleTextRow } from './CollapsibleTextRow.tsx';
 import { EnchantToolRow } from './EnchantToolRow.tsx';
 
@@ -50,7 +59,7 @@ export function EnchantEventItem({
 				<section className="space-y-2.5">
 					{divider}
 					<div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
-						<div className="flex items-center gap-2">
+						<div className="flex flex-wrap items-center gap-2">
 							<Badge variant="outline" className="font-mono tabular-nums">
 								#{ev.step + 1}
 							</Badge>
@@ -122,7 +131,7 @@ export function EnchantEventItem({
 				<section className="space-y-2.5">
 					{divider}
 					<div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
-						<div className="flex items-center gap-2">
+						<div className="flex flex-wrap items-center gap-2">
 							<ShieldCheck className="size-3.5 text-foreground" />
 							<span className="font-semibold text-foreground">
 								Review Verdict #{ev.round}
@@ -139,7 +148,7 @@ export function EnchantEventItem({
 					</div>
 
 					<Card className="bg-muted/20">
-						<CardContent className="space-y-3 py-3 text-sm">
+						<CardContent className="text-sm wrap-anywhere">
 							{ev.summary && <MarkdownView content={ev.summary} />}
 							{ev.resolutions.length > 0 && (
 								<div className="space-y-1.5">
@@ -152,7 +161,7 @@ export function EnchantEventItem({
 												variant={
 													res.status === 'open' ? 'destructive' : 'secondary'
 												}
-												className="font-mono"
+												className="h-auto max-w-full whitespace-normal font-mono wrap-anywhere"
 											>
 												{res.issueId} · {res.status}
 											</Badge>
@@ -186,7 +195,7 @@ export function EnchantEventItem({
 				<section className="space-y-2.5">
 					{divider}
 					<div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
-						<div className="flex items-center gap-2">
+						<div className="flex flex-wrap items-center gap-2">
 							<Wrench className="size-3.5 text-foreground" />
 							<span className="font-semibold text-foreground">
 								Builder Response #{ev.round}
@@ -200,7 +209,7 @@ export function EnchantEventItem({
 					</div>
 
 					<Card className="bg-muted/20">
-						<CardContent className="space-y-3 py-3 text-sm">
+						<CardContent className="text-sm wrap-anywhere">
 							{ev.summary && <MarkdownView content={ev.summary} />}
 							{ev.dispositions.length > 0 && (
 								<div className="space-y-1.5">
@@ -213,7 +222,7 @@ export function EnchantEventItem({
 												variant={
 													d.status === 'disputed' ? 'outline' : 'secondary'
 												}
-												className="font-mono"
+												className="h-auto max-w-full whitespace-normal font-mono wrap-anywhere"
 											>
 												{d.issueId} · {d.status}
 											</Badge>
@@ -228,7 +237,7 @@ export function EnchantEventItem({
 										<Badge
 											key={item}
 											variant="outline"
-											className="font-mono text-[11px]"
+											className="h-auto max-w-full rounded-md whitespace-normal font-mono text-[11px] wrap-anywhere"
 										>
 											{item}
 										</Badge>

@@ -1,5 +1,3 @@
-import { parseBundleData } from './parsers/parseBundle.ts';
-import { parseRunTrace } from './parsers/parseRun.ts';
 import type {
 	ActiveEnchantState,
 	ActiveRunState,
@@ -15,7 +13,9 @@ import type {
 	WorldSource,
 	WorldSourceStatus,
 	WorldSummary,
-} from './types.ts';
+} from '@alice/shared';
+import { parseRunTrace, parseWorldSnapshot } from '@alice/shared';
+import { parseBundleData } from './parsers/parseBundle.ts';
 
 async function readErrorMessage(
 	res: Response,
@@ -115,6 +115,17 @@ export async function fetchRunDetail(id: string): Promise<{
 		trace: parseRunTrace(data),
 		activeRun: data.activeRun ?? null,
 	};
+}
+
+export async function fetchRunWorld(id: string, name: string) {
+	const { bundle, worldYaml } = await requestJson<{
+		bundle: unknown;
+		worldYaml: string | null;
+	}>(
+		`/api/runs/${encodeURIComponent(id)}/bundle`,
+		'Failed to load recorded world',
+	);
+	return bundle ? { world: parseWorldSnapshot(bundle, name), worldYaml } : null;
 }
 
 export async function startRun(body: {

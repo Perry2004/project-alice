@@ -1,0 +1,25 @@
+.alice-title {
+	font-size: clamp(2rem, 10.15vw, 4.15rem);
+	line-height: 1.025;
+	letter-spacing: -0.048em;
+}
+
+@media (min-width: 768px) {
+	.alice-title {
+		font-size: clamp(2.5rem, 5.25vw, 4rem);
+	}
+}
+
+.alice-cover {
+	background: radial-gradient(
+		ellipse 38% 27% at 75% 48%,
+		var(--alice-glow),
+		transparent
+	);
+}
+
+@media (max-width: 767px) {
+	.alice-board::before {
+		inset: 66% -20% -8% -20%;
+	}
+}

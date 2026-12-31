@@ -1,10 +1,16 @@
+import type { ActiveRunState, RunTrace } from '@alice/shared';
+import { formatDuration } from '@alice/shared';
+import { Badge } from '@alice/shared/components/ui/badge';
+import { Button } from '@alice/shared/components/ui/button';
 import {
-	ChevronDown,
-	ChevronUp,
-	Cpu,
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from '@alice/shared/components/ui/tooltip';
+import {
+	ArrowUpRight,
 	HardDrive,
 	Info,
-	Layers,
 	Loader2,
 	Pause,
 	Play,
@@ -12,15 +18,6 @@ import {
 	RotateCcw,
 	Trash2,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from '@/components/ui/tooltip';
-import type { ActiveRunState, RunTrace } from '@/lib/types';
-import { formatDuration, formatPremise } from '@/lib/utils';
 import { formatBytes } from './dialogs/FreeDiskDialog.tsx';
 import { TimeJumpPopover } from './TimeJumpPopover.tsx';
 
@@ -36,6 +33,7 @@ const RUN_STATUS_UI: Record<
 };
 
 interface RunHeaderProps {
+	worldTitle?: string;
 	trace: RunTrace;
 	isLiveRun: boolean;
 	hasOtherActiveRun: boolean;
@@ -50,13 +48,6 @@ interface RunHeaderProps {
 	onOpenFreeDisk: () => void;
 	onOpenInfo: () => void;
 	onDeleteRun: (runId: string) => void;
-}
-
-interface RunHeaderMetaProps {
-	guestDurationMs: RunTrace['guestDurationMs'];
-	worldPremise?: string;
-	premiseExpanded: boolean;
-	onTogglePremise: () => void;
 }
 
 function resumeDisabledReason(
@@ -75,6 +66,7 @@ function resumeDisabledReason(
 }
 
 export function RunHeader({
+	worldTitle,
 	trace,
 	isLiveRun,
 	hasOtherActiveRun,
@@ -93,55 +85,27 @@ export function RunHeader({
 	const statusUi = liveState ? RUN_STATUS_UI[liveState.status] : null;
 	const isExternalRun = !isLiveRun && Boolean(trace.isLocked);
 	const resumeReason = resumeDisabledReason(trace, hasOtherActiveRun);
-	const modelName =
-		(trace.model && trace.model !== 'unknown'
-			? trace.model
-			: liveState?.model) || trace.model;
+	const world = trace.world;
 
 	return (
-		<div className="sticky top-0 z-20 border-b border-border/60 bg-background/85 backdrop-blur-md wonderland-header-rule">
-			<div className="max-w-4xl mx-auto px-6 py-2 flex flex-wrap items-center justify-between gap-2">
-				<div className="flex flex-wrap items-center gap-2 min-w-0">
-					{trace.world ? (
-						<Button
-							variant="outline"
-							size="sm"
-							onClick={() => {
-								if (trace.world) onOpenBundle(trace.world);
-							}}
-							title={`Open ${trace.world}`}
-							className="font-serif text-[14px] font-semibold tracking-tight"
-						>
-							<Layers
-								className="size-3.5 text-wonderland-gold"
-								strokeWidth={1.75}
-							/>
-							{trace.world}
-						</Button>
-					) : (
-						<h1 className="font-serif text-base font-semibold">Run</h1>
-					)}
-					{modelName && modelName !== 'unknown' && (
-						<Tooltip>
-							<TooltipTrigger
-								render={
-									<Badge
-										variant="outline"
-										className="gap-1.5 font-mono text-xs font-normal max-w-[240px] sm:max-w-[300px] min-w-0 cursor-default"
-									/>
-								}
+		<div className="alice-run-header sticky top-0 z-20 backdrop-blur-xl">
+			<div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 pt-4 pb-3 sm:px-6">
+				<div className="flex min-w-0 flex-wrap items-center gap-2">
+					<h1 className="min-w-0 font-serif text-[1.75rem] font-semibold leading-tight tracking-tight sm:text-[2rem]">
+						{world ? (
+							<button
+								type="button"
+								className="group flex max-w-full cursor-pointer items-center gap-1.5 rounded text-left transition-colors hover:text-wonderland-teal"
+								onClick={() => onOpenBundle(world)}
+								title={`Open ${world}`}
 							>
-								<Cpu
-									className="size-3 text-wonderland-indigo/80 shrink-0"
-									strokeWidth={1.75}
-								/>
-								<span className="truncate">{modelName}</span>
-							</TooltipTrigger>
-							<TooltipContent className="font-mono text-xs">
-								{modelName}
-							</TooltipContent>
-						</Tooltip>
-					)}
+								<span className="truncate">{worldTitle || world}</span>
+								<ArrowUpRight className="size-5 shrink-0 text-wonderland-gold transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+							</button>
+						) : (
+							'Run'
+						)}
+					</h1>
 					{isLiveRun &&
 						statusUi &&
 						(liveState?.vmPaused ? (
@@ -160,7 +124,7 @@ export function RunHeader({
 									/>
 									VM paused
 								</TooltipTrigger>
-								<TooltipContent>
+								<TooltipContent side="bottom">
 									<div className="space-y-0.5 text-xs min-w-0">
 										<div className="break-all">
 											{liveState.vmPauseDetail ?? 'Paused for host generation'}
@@ -187,7 +151,7 @@ export function RunHeader({
 					)}
 				</div>
 
-				<div className="flex flex-wrap items-center gap-2 shrink-0">
+				<div className="flex max-w-full flex-wrap items-center gap-1.5 max-[360px]:gap-1 max-[360px]:[&_button]:text-xs sm:gap-2">
 					{isLiveRun ? (
 						<>
 							{liveState && (
@@ -200,6 +164,7 @@ export function RunHeader({
 								size="sm"
 								variant="outline"
 								disabled={isEndingSession}
+								className="max-[360px]:px-1.5"
 								onClick={onEndSession}
 							>
 								{isEndingSession ? (
@@ -219,7 +184,7 @@ export function RunHeader({
 								<TooltipTrigger render={<span className="inline-flex" />}>
 									<Button
 										size="sm"
-										variant="default"
+										variant="gilt"
 										disabled={resumeReason !== null}
 										onClick={onOpenResume}
 									>
@@ -227,7 +192,7 @@ export function RunHeader({
 										Resume
 									</Button>
 								</TooltipTrigger>
-								<TooltipContent>
+								<TooltipContent side="bottom">
 									{resumeReason ?? 'Resume this session in-place'}
 								</TooltipContent>
 							</Tooltip>
@@ -238,7 +203,7 @@ export function RunHeader({
 										Re-run
 									</Button>
 								</TooltipTrigger>
-								<TooltipContent>
+								<TooltipContent side="bottom">
 									Start a fresh run with these settings
 								</TooltipContent>
 							</Tooltip>
@@ -256,7 +221,7 @@ export function RunHeader({
 											<HardDrive className="size-3.5" strokeWidth={1.75} />
 										</Button>
 									</TooltipTrigger>
-									<TooltipContent>
+									<TooltipContent side="bottom">
 										{isExternalRun
 											? 'Cannot free VM disk while running in CLI'
 											: `Free VM disk (${formatBytes(trace.diskSizeBytes ?? 0)})`}
@@ -279,7 +244,7 @@ export function RunHeader({
 						>
 							<Info className="size-3.5" strokeWidth={1.75} />
 						</TooltipTrigger>
-						<TooltipContent>Run details</TooltipContent>
+						<TooltipContent side="bottom">Run details</TooltipContent>
 					</Tooltip>
 					<Tooltip>
 						<TooltipTrigger render={<span className="inline-flex" />}>
@@ -294,7 +259,7 @@ export function RunHeader({
 								<Trash2 className="size-3.5" strokeWidth={1.75} />
 							</Button>
 						</TooltipTrigger>
-						<TooltipContent>
+						<TooltipContent side="bottom">
 							{isLiveRun
 								? 'End session before deleting'
 								: isExternalRun
@@ -304,51 +269,6 @@ export function RunHeader({
 					</Tooltip>
 				</div>
 			</div>
-		</div>
-	);
-}
-
-export function RunHeaderMeta({
-	guestDurationMs,
-	worldPremise,
-	premiseExpanded,
-	onTogglePremise,
-}: RunHeaderMetaProps) {
-	return (
-		<div className="space-y-2">
-			<div className="text-xs text-muted-foreground font-mono">
-				{formatDuration(guestDurationMs)}
-			</div>
-
-			{worldPremise && (
-				<button
-					type="button"
-					onClick={onTogglePremise}
-					aria-expanded={premiseExpanded}
-					className="group flex w-full items-start gap-1.5 text-left text-xs text-muted-foreground leading-relaxed hover:text-foreground transition-colors cursor-pointer"
-				>
-					<span
-						className={
-							premiseExpanded
-								? 'flex-1 min-w-0 whitespace-pre-line wrap-anywhere'
-								: 'flex-1 min-w-0 line-clamp-2 wrap-anywhere'
-						}
-					>
-						{formatPremise(worldPremise)}
-					</span>
-					{premiseExpanded ? (
-						<ChevronUp
-							className="size-3.5 shrink-0 mt-0.5 text-muted-foreground/70 group-hover:text-foreground"
-							strokeWidth={1.75}
-						/>
-					) : (
-						<ChevronDown
-							className="size-3.5 shrink-0 mt-0.5 text-muted-foreground/70 group-hover:text-foreground"
-							strokeWidth={1.75}
-						/>
-					)}
-				</button>
-			)}
 		</div>
 	);
 }

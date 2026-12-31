@@ -1,43 +1,75 @@
-import { Star } from 'lucide-react';
-import { buttonVariants } from '@/components/ui/button';
-import { Separator } from '@/components/ui/separator';
-import { SidebarTrigger } from '@/components/ui/sidebar';
-import { cn } from '@/lib/utils';
+import { ProjectWordmark, ThemeSwitcher } from '@alice/shared';
+import { Button } from '@alice/shared/components/ui/button';
+import { Separator } from '@alice/shared/components/ui/separator';
+import {
+	SidebarTrigger,
+	useSidebar,
+} from '@alice/shared/components/ui/sidebar';
+import { ChevronRight, Diamond, Spade, Star } from 'lucide-react';
+import { useUiStore } from '@/lib/store';
 
-const GITHUB_REPO_URL = 'https://github.com/Perry2004/project-alice';
+export function AppHeader({ title }: { title: string | null }) {
+	const mode = useUiStore((s) => s.mode);
+	const theme = useUiStore((s) => s.theme);
+	const setTheme = useUiStore((s) => s.setTheme);
+	const { isMobile, open } = useSidebar();
 
-interface AppHeaderProps {
-	title: string;
-}
-
-export function AppHeader({ title }: AppHeaderProps) {
 	return (
-		<header className="h-12 shrink-0 border-b px-4 flex items-center gap-2 bg-background/85 backdrop-blur-sm wonderland-header-rule">
+		<header className="wonderland-header-rule flex h-14 shrink-0 items-center gap-2 border-b bg-background/85 px-3 backdrop-blur-md sm:gap-3 sm:px-5">
 			<SidebarTrigger />
-			<Separator
-				orientation="vertical"
-				className="h-4 data-vertical:self-center"
-			/>
-			<span className="font-serif text-base font-semibold tracking-tight text-foreground truncate min-w-0">
-				{title}
-			</span>
-			<a
-				href={GITHUB_REPO_URL}
-				target="_blank"
-				rel="noopener noreferrer"
-				aria-label="Star Project ALICE on GitHub"
-				className={cn(
-					buttonVariants({ variant: 'outline', size: 'sm' }),
-					'ml-auto gap-1.5 text-xs font-medium hover:border-wonderland-gold/50',
+			{(isMobile || !open) && <ProjectWordmark />}
+			<div className="hidden min-w-0 items-center gap-2 sm:flex">
+				<Separator
+					orientation="vertical"
+					className="mr-1 h-4 data-vertical:self-center"
+				/>
+				{mode === 'runs' ? (
+					<Spade
+						aria-hidden="true"
+						className="size-4 shrink-0 fill-current text-wonderland-indigo"
+					/>
+				) : (
+					<Diamond
+						aria-hidden="true"
+						className="size-4 shrink-0 fill-current text-wonderland-ruby"
+					/>
 				)}
+				<span className="font-serif text-lg font-medium">
+					{mode === 'runs' ? 'Runs' : 'Worlds'}
+				</span>
+				{title && (
+					<>
+						<ChevronRight className="size-3.5 shrink-0 text-wonderland-gold" />
+						<span
+							className="truncate font-mono text-xs text-muted-foreground"
+							title={title}
+						>
+							{title}
+						</span>
+					</>
+				)}
+			</div>
+			<Button
+				render={
+					<a
+						href="https://github.com/Perry2004/project-alice"
+						target="_blank"
+						rel="noopener noreferrer"
+					/>
+				}
+				nativeButton={false}
+				aria-label="Star Project ALICE on GitHub"
+				variant="ghost"
+				size="sm"
+				className="ml-auto gap-2 px-2"
 			>
 				<Star
-					className="size-3.5 text-wonderland-gold transition-transform group-hover/button:scale-110"
+					className="size-4 text-wonderland-gold transition-transform group-hover/button:scale-110"
 					strokeWidth={1.75}
 				/>
 				<span className="hidden sm:inline">Star on GitHub</span>
-				<span className="sm:hidden">Star</span>
-			</a>
+			</Button>
+			<ThemeSwitcher value={theme} onValueChange={setTheme} />
 		</header>
 	);
 }

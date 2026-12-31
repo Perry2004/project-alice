@@ -1,29 +1,15 @@
-import {
-	Cpu,
-	Globe,
-	Layers,
-	Monitor,
-	Moon,
-	Plus,
-	RefreshCw,
-	Search,
-	Settings,
-	Sun,
-	Terminal,
-	Trash2,
-	X,
-} from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import type { RunSummary, WorldSummary } from '@alice/shared';
+import { cn, ProjectWordmark } from '@alice/shared';
+import { Button } from '@alice/shared/components/ui/button';
+import { Input } from '@alice/shared/components/ui/input';
+import { ScrollArea } from '@alice/shared/components/ui/scroll-area';
 import {
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-} from '@/components/ui/select';
+} from '@alice/shared/components/ui/select';
 import {
 	Sidebar,
 	SidebarContent,
@@ -32,28 +18,32 @@ import {
 	SidebarGroupLabel,
 	SidebarHeader,
 	SidebarMenu,
-	SidebarMenuButton,
-	SidebarMenuItem,
-} from '@/components/ui/sidebar';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+	useSidebar,
+} from '@alice/shared/components/ui/sidebar';
+import { Tabs, TabsList, TabsTrigger } from '@alice/shared/components/ui/tabs';
 import {
 	Tooltip,
 	TooltipContent,
 	TooltipTrigger,
-} from '@/components/ui/tooltip';
-import type { AppMode, ResolvedTheme, ThemePreference } from '@/lib/store';
-import type { RunSummary, WorldSummary } from '@/lib/types';
-import { cn, formatIsoShort } from '@/lib/utils';
+} from '@alice/shared/components/ui/tooltip';
+import {
+	Globe,
+	Layers,
+	Plus,
+	RefreshCw,
+	Search,
+	Settings,
+	Terminal,
+	X,
+} from 'lucide-react';
+import type { AppMode } from '@/lib/store';
+import { RunEntry, WorldEntry } from './SidebarEntries.tsx';
 
 const ALL_WORLDS_VALUE = '__all__';
 
 interface AppSidebarProps {
 	mode: AppMode;
 	onModeChange: (mode: AppMode) => void;
-	theme: ThemePreference;
-	resolvedTheme: ResolvedTheme;
-	nextTheme: ThemePreference;
-	onCycleTheme: () => void;
 	listLoading: boolean;
 	onReload: () => void;
 	onOpenSettings: () => void;
@@ -70,6 +60,7 @@ interface AppSidebarProps {
 	onSearchChange: (value: string) => void;
 	worldFilter: string | null;
 	worldOptions: string[];
+	worldTitles: Map<string, string>;
 	onWorldFilterChange: (world: string | null) => void;
 	onSelectRun: (runId: string) => void;
 	onSelectWorld: (worldName: string) => void;
@@ -82,10 +73,6 @@ interface AppSidebarProps {
 export function AppSidebar({
 	mode,
 	onModeChange,
-	theme,
-	resolvedTheme,
-	nextTheme,
-	onCycleTheme,
 	listLoading,
 	onReload,
 	onOpenSettings,
@@ -102,6 +89,7 @@ export function AppSidebar({
 	onSearchChange,
 	worldFilter,
 	worldOptions,
+	worldTitles,
 	onWorldFilterChange,
 	onSelectRun,
 	onSelectWorld,
@@ -110,30 +98,31 @@ export function AppSidebar({
 	onRequestDeleteRun,
 	onRequestDeleteWorld,
 }: AppSidebarProps) {
+	const { isMobile, setOpenMobile } = useSidebar();
+	const handleCreate = () => {
+		if (isMobile) setOpenMobile(false);
+		if (mode === 'runs') onNewRun();
+		else onNewWorld();
+	};
+	const matches = mode === 'runs' ? filteredRuns.length : filteredWorlds.length;
+	const filtering = search || (mode === 'runs' && worldFilter);
+
 	return (
-		<Sidebar collapsible="offcanvas">
-			<SidebarHeader className="gap-3 p-4 border-b wonderland-header-rule">
-				<div className="flex items-center justify-between gap-2">
-					<div className="flex items-center gap-2.5 min-w-0">
-						<img
-							src="/favicon.png"
-							alt="Project ALICE"
-							className="size-8 object-contain shrink-0 drop-shadow-[0_1px_2px_rgba(49,46,129,0.16)] dark:drop-shadow-[0_1px_4px_rgba(229,181,92,0.3)]"
-						/>
-						<div className="min-w-0">
-							<div className="font-serif text-[16px] font-semibold tracking-tight text-primary leading-none truncate">
-								Project ALICE
-							</div>
-						</div>
-					</div>
-					<div className="flex items-center gap-1 shrink-0">
+		<Sidebar collapsible="offcanvas" className="border-sidebar-border">
+			<SidebarHeader className="wonderland-header-rule gap-3 border-b px-4 pt-0 pb-4">
+				<div className="wonderland-header-rule -mx-4 flex h-14 shrink-0 items-center justify-between gap-1 border-b bg-background/75 px-4">
+					<ProjectWordmark />
+					<div className="flex shrink-0 items-center">
 						<Tooltip>
 							<TooltipTrigger
 								render={
 									<Button
 										variant="ghost"
 										size="icon-sm"
-										onClick={onOpenSettings}
+										onClick={() => {
+											if (isMobile) setOpenMobile(false);
+											onOpenSettings();
+										}}
 										aria-label="Settings"
 										className="text-muted-foreground hover:text-primary"
 									/>
@@ -162,39 +151,14 @@ export function AppSidebar({
 							</TooltipTrigger>
 							<TooltipContent>Refresh</TooltipContent>
 						</Tooltip>
-						<Tooltip>
-							<TooltipTrigger
-								render={
-									<Button
-										variant="ghost"
-										size="icon-sm"
-										onClick={onCycleTheme}
-										aria-label={`Theme: ${theme}. Switch to ${nextTheme} mode`}
-										className="text-muted-foreground hover:text-wonderland-gold"
-									/>
-								}
-							>
-								{theme === 'system' ? (
-									<Monitor className="size-4" strokeWidth={1.75} />
-								) : theme === 'dark' ? (
-									<Moon className="size-4" strokeWidth={1.75} />
-								) : (
-									<Sun className="size-4" strokeWidth={1.75} />
-								)}
-							</TooltipTrigger>
-							<TooltipContent>
-								{theme === 'system'
-									? `Theme: System (${resolvedTheme}) · Switch to light`
-									: theme === 'light'
-										? 'Theme: Light · Switch to dark'
-										: 'Theme: Dark · Switch to system'}
-							</TooltipContent>
-						</Tooltip>
 					</div>
 				</div>
 
 				<Tabs value={mode} onValueChange={(v) => onModeChange(v as AppMode)}>
-					<TabsList className="w-full grid grid-cols-2">
+					<TabsList
+						className="grid min-h-10 w-full grid-cols-2"
+						aria-label="Workspace"
+					>
 						<TabsTrigger value="runs" className="gap-1.5">
 							<Terminal
 								className={cn(
@@ -230,17 +194,14 @@ export function AppSidebar({
 					</TabsList>
 				</Tabs>
 
-				{mode === 'runs' ? (
-					<Button size="sm" className="w-full" onClick={onNewRun}>
-						<Plus className="size-4" strokeWidth={1.75} />
-						New Run
-					</Button>
-				) : (
-					<Button size="sm" className="w-full" onClick={onNewWorld}>
-						<Plus className="size-4" strokeWidth={1.75} />
-						New World
-					</Button>
-				)}
+				<Button
+					variant="gilt"
+					className="h-10 w-full gap-2"
+					onClick={handleCreate}
+				>
+					<Plus className="size-4" strokeWidth={1.75} />
+					{mode === 'runs' ? 'New Run' : 'New World'}
+				</Button>
 
 				<div className="relative">
 					<Search
@@ -253,7 +214,8 @@ export function AppSidebar({
 						placeholder={
 							mode === 'runs' ? 'Filter runs...' : 'Filter worlds...'
 						}
-						className="pl-8 pr-8"
+						aria-label={mode === 'runs' ? 'Filter runs' : 'Filter worlds'}
+						className="bg-card/80 pl-8 pr-8 shadow-none"
 					/>
 					{search && (
 						<Button
@@ -280,7 +242,7 @@ export function AppSidebar({
 						>
 							<SelectTrigger
 								size="sm"
-								className="w-full min-w-0 text-xs"
+								className="w-full min-w-0 bg-card/80 text-xs shadow-none"
 								aria-label="Filter runs by world"
 							>
 								<Layers
@@ -328,184 +290,42 @@ export function AppSidebar({
 
 			<SidebarContent className="overflow-hidden">
 				<ScrollArea className="h-full">
-					<SidebarGroup>
-						{(Boolean(search) || (mode === 'runs' && Boolean(worldFilter))) && (
+					<SidebarGroup className="p-2.5">
+						{filtering && (
 							<SidebarGroupLabel>
-								{mode === 'runs'
-									? `${filteredRuns.length} matching runs`
-									: `${filteredWorlds.length} matching worlds`}
+								{matches} matching {mode}
 							</SidebarGroupLabel>
 						)}
 						<SidebarGroupContent>
-							<SidebarMenu>
-								{mode === 'runs' ? (
-									filteredRuns.length === 0 ? (
-										<div className="px-2 py-8 text-center text-xs text-muted-foreground">
-											{search || worldFilter
-												? 'No matching runs.'
-												: 'No runs yet.'}
-										</div>
-									) : (
-										filteredRuns.map((run) => {
-											const active = run.id === selectedRunId;
-											const isExternalRun =
-												!run.liveStatus && Boolean(run.isLocked);
-											return (
-												<SidebarMenuItem
-													key={run.id}
-													className="group/run relative"
-												>
-													<SidebarMenuButton
-														isActive={active}
-														onClick={() => onSelectRun(run.id)}
-														className="h-auto flex-col items-stretch gap-0.5 py-2 px-2.5 pr-8"
-													>
-														<div className="flex items-center justify-between gap-2 w-full">
-															<span className="flex items-center gap-1.5 text-sm font-medium truncate">
-																{(run.liveStatus || isExternalRun) && (
-																	<span
-																		className={cn(
-																			'size-2 rounded-full shrink-0',
-																			run.liveStatus === 'idle'
-																				? 'bg-emerald-500'
-																				: 'bg-amber-500 animate-pulse',
-																		)}
-																	/>
-																)}
-																<span className="truncate">
-																	{run.world ?? 'Unknown world'}
-																</span>
-															</span>
-															{run.liveStatus ? (
-																<Badge
-																	variant="secondary"
-																	className="font-mono text-[10px] capitalize shrink-0"
-																>
-																	{run.liveStatus}
-																</Badge>
-															) : isExternalRun ? (
-																<Badge
-																	variant="secondary"
-																	className="font-mono text-[10px] shrink-0"
-																>
-																	Running (CLI)
-																</Badge>
-															) : null}
-														</div>
-
-														{run.model && run.model !== 'unknown' && (
-															<div
-																className="flex items-center gap-1 text-[11px] font-mono text-muted-foreground min-w-0"
-																title={run.model}
-															>
-																<Cpu
-																	className="size-3 shrink-0 text-wonderland-indigo/75"
-																	strokeWidth={1.75}
-																/>
-																<span className="truncate">{run.model}</span>
-															</div>
-														)}
-
-														<div className="text-xs text-muted-foreground/80 truncate">
-															{run.promptPreview ||
-																formatIsoShort(run.timestamp)}
-														</div>
-													</SidebarMenuButton>
-													{!run.liveStatus && !isExternalRun && (
-														<Button
-															variant="ghost"
-															size="icon-xs"
-															onClick={(e) => {
-																e.stopPropagation();
-																onRequestDeleteRun(run.id);
-															}}
-															aria-label={`Delete run ${run.id}`}
-															title="Delete run"
-															className="absolute right-1.5 inset-y-0 my-auto opacity-0 group-hover/run:opacity-100 focus:opacity-100 text-muted-foreground hover:text-destructive bg-sidebar/80"
-														>
-															<Trash2 className="size-3.5" strokeWidth={1.75} />
-														</Button>
-													)}
-												</SidebarMenuItem>
-											);
-										})
-									)
-								) : filteredWorlds.length === 0 ? (
-									<div className="px-2 py-8 text-center text-xs text-muted-foreground">
-										{search ? 'No matching worlds.' : 'No worlds found.'}
-									</div>
+							<SidebarMenu className="gap-1">
+								{matches === 0 ? (
+									<li className="px-2 py-8 text-center text-sm text-muted-foreground">
+										{filtering ? `No matching ${mode}.` : `No ${mode} yet.`}
+									</li>
+								) : mode === 'runs' ? (
+									filteredRuns.map((run) => (
+										<RunEntry
+											key={run.id}
+											run={run}
+											worldTitle={
+												run.world ? worldTitles.get(run.world) : undefined
+											}
+											active={run.id === selectedRunId}
+											onSelect={() => onSelectRun(run.id)}
+											onDelete={() => onRequestDeleteRun(run.id)}
+										/>
+									))
 								) : (
-									filteredWorlds.map((world) => {
-										const active = world.name === selectedWorldName;
-										const isExternalEnchanting =
-											!world.isEnchanting && Boolean(world.externalEnchanting);
-										const isAnyEnchanting =
-											world.isEnchanting || isExternalEnchanting;
-										const hasLiveRunForThis = activeRunWorlds.has(world.name);
-										return (
-											<SidebarMenuItem
-												key={world.name}
-												className="group/world relative"
-											>
-												<SidebarMenuButton
-													isActive={active}
-													onClick={() => onSelectWorld(world.name)}
-													className="h-auto flex-col items-stretch gap-0.5 py-2 px-2.5 pr-8"
-												>
-													<div className="flex items-center justify-between gap-2 w-full">
-														<span className="flex items-center gap-1.5 text-sm font-medium truncate">
-															{isAnyEnchanting && (
-																<span className="size-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
-															)}
-															<span className="truncate">{world.title}</span>
-														</span>
-														<Badge
-															variant={
-																world.isEnchanting
-																	? 'default'
-																	: isExternalEnchanting ||
-																			world.sourceStatus === 'fresh'
-																		? 'secondary'
-																		: 'outline'
-															}
-															className={
-																isExternalEnchanting
-																	? 'font-mono text-[10px] shrink-0'
-																	: !world.isEnchanting &&
-																			world.sourceStatus === 'stale'
-																		? 'capitalize shrink-0 border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400'
-																		: 'capitalize shrink-0'
-															}
-														>
-															{world.isEnchanting
-																? 'enchanting'
-																: isExternalEnchanting
-																	? 'Enchanting (CLI)'
-																	: world.auditStatus}
-														</Badge>
-													</div>
-													<div className="text-xs font-mono text-muted-foreground truncate">
-														{world.name}
-													</div>
-												</SidebarMenuButton>
-												{!isAnyEnchanting && !hasLiveRunForThis && (
-													<Button
-														variant="ghost"
-														size="icon-xs"
-														onClick={(e) => {
-															e.stopPropagation();
-															onRequestDeleteWorld(world.name);
-														}}
-														aria-label={`Delete world ${world.name}`}
-														title="Delete world"
-														className="absolute right-1.5 inset-y-0 my-auto opacity-0 group-hover/world:opacity-100 focus:opacity-100 text-muted-foreground hover:text-destructive bg-sidebar/80"
-													>
-														<Trash2 className="size-3.5" strokeWidth={1.75} />
-													</Button>
-												)}
-											</SidebarMenuItem>
-										);
-									})
+									filteredWorlds.map((world) => (
+										<WorldEntry
+											key={world.name}
+											world={world}
+											active={world.name === selectedWorldName}
+											hasLiveRun={activeRunWorlds.has(world.name)}
+											onSelect={() => onSelectWorld(world.name)}
+											onDelete={() => onRequestDeleteWorld(world.name)}
+										/>
+									))
 								)}
 							</SidebarMenu>
 						</SidebarGroupContent>
