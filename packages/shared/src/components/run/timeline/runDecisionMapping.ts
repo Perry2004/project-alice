@@ -71,6 +71,41 @@ function scorePersistedToolUrlMatch(urlStr: string, tool: ToolBlock): number {
 	return 0;
 }
 
+function scorePersistedSearchToolMatch(
+	urlStr: string,
+	tool: ToolBlock,
+): number {
+	if (tool.name !== 'web_search') return 0;
+	try {
+		const parsed = new URL(urlStr);
+		const q = parsed.searchParams.get('q')?.trim().toLowerCase() ?? '';
+		const domain =
+			parsed.searchParams.get('domain')?.trim().toLowerCase() ?? '';
+		const toolQuery =
+			typeof tool.arguments.query === 'string'
+				? tool.arguments.query.replace(/\s+/g, ' ').trim().toLowerCase()
+				: '';
+		const toolDomain =
+			typeof tool.arguments.domain === 'string'
+				? tool.arguments.domain
+						.trim()
+						.toLowerCase()
+						.replace(/^www\./, '')
+				: '';
+		if (q && toolQuery === q) {
+			if (!domain && !toolDomain) return 4;
+			if (domain && toolDomain === domain) return 4;
+			return 3;
+		}
+		if (q && toolQuery && (toolQuery.includes(q) || q.includes(toolQuery))) {
+			return 2;
+		}
+	} catch {
+		// ignore invalid url
+	}
+	return 1;
+}
+
 export function mapTurnDecisionsToTools(
 	toolBlocks: ToolBlock[],
 	decisions: DecisionRecord[],
@@ -100,10 +135,13 @@ export function mapTurnDecisionsToTools(
 	};
 
 	for (const d of decisions) {
+		const isSearch = d.method.toUpperCase() === 'SEARCH';
 		let bestScore = 0;
 		const candidates: ToolBlock[] = [];
 		for (const tool of toolBlocks) {
-			const score = scorePersistedToolUrlMatch(d.url, tool);
+			const score = isSearch
+				? scorePersistedSearchToolMatch(d.url, tool)
+				: scorePersistedToolUrlMatch(d.url, tool);
 			if (score > bestScore) {
 				bestScore = score;
 				candidates.length = 0;

@@ -108,6 +108,24 @@ function summarizeToolArgs(
 	args: Record<string, unknown> | undefined,
 ): string {
 	if (!args) return '';
+	if (name === 'web_search') {
+		const query =
+			typeof args.query === 'string'
+				? args.query.replace(/\s+/g, ' ').trim()
+				: '';
+		const domain =
+			typeof args.domain === 'string'
+				? args.domain.replace(/\s+/g, ' ').trim()
+				: '';
+		const combined = query
+			? domain
+				? `${query} (site:${domain})`
+				: query
+			: domain
+				? `site:${domain}`
+				: '';
+		return combined.slice(0, 80);
+	}
 	if (name === 'bash' && typeof args.command === 'string') {
 		return args.command.replace(/\s+/g, ' ').slice(0, 80);
 	}

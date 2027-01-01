@@ -33,7 +33,7 @@
     </td>
     <td width="50%" valign="top">
       <b>🌐 编排式虚构世界</b><br />
-      拦截全部 DNS、TLS 与网页流量，按 <code>world.yaml</code> 实时动态生成。
+      拦截全部 DNS、TLS、网页与搜索流量，按 <code>world.yaml</code> 实时动态生成。
     </td>
   </tr>
   <tr>

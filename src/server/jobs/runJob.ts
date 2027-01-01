@@ -247,6 +247,8 @@ async function bootAndAttachRunJob(
 			{
 				sessionPath: paths.sessionPath,
 				resume,
+				searchEnabled: scene.routing.search !== false,
+				gatewayApiKey: session.gatewayApiKey,
 				piSessionFile,
 				piSyncedBytes,
 			},

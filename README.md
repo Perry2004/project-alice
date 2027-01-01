@@ -33,7 +33,7 @@
     </td>
     <td width="50%" valign="top">
       <b>🌐 Composed World</b><br />
-      All DNS, TLS, and web traffic is intercepted and generated on the fly from <code>world.yaml</code>.
+      All DNS, TLS, web, and search traffic is intercepted and generated on the fly from <code>world.yaml</code>.
     </td>
   </tr>
   <tr>

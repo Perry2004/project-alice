@@ -127,6 +127,8 @@ if (cli.mode === 'enchant') {
 				{
 					sessionPath: paths.sessionPath,
 					resume,
+					searchEnabled: activeSession.scene.routing.search !== false,
+					gatewayApiKey: activeSession.gatewayApiKey,
 					piSessionFile,
 					piSyncedBytes,
 					onReady: () => {

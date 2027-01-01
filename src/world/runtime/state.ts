@@ -7,6 +7,8 @@ import type {
 	MutationEvent,
 	RenderedPage,
 	RunWorldState,
+	SearchCacheEntry,
+	SearchStub,
 	TimeJumpRecord,
 	TurnTiming,
 	WorldBundle,
@@ -227,8 +229,62 @@ export class WorldStateStore {
 		this.state.coldRenders += 1;
 		for (const url of event.evictedUrls) {
 			delete this.state.pages[url];
+			if (this.state.searchStubs) {
+				delete this.state.searchStubs[url];
+			}
+		}
+		if (this.state.searchCache) {
+			this.state.searchCache = {};
 		}
 		this.persist();
+	}
+
+	getCachedSearch(key: string): SearchCacheEntry | undefined {
+		return this.state.searchCache?.[key];
+	}
+
+	recordSearch(entry: SearchCacheEntry, stubs: readonly SearchStub[]): void {
+		if (!this.state.searchCache) this.state.searchCache = {};
+		this.state.searchCache[entry.key] = entry;
+		if (stubs.length > 0) {
+			if (!this.state.searchStubs) this.state.searchStubs = {};
+			for (const stub of stubs) {
+				this.state.searchStubs[stub.url] = stub;
+			}
+		}
+		this.persist();
+	}
+
+	getSearchStub(url: string): SearchStub | undefined {
+		const stubs = this.state.searchStubs;
+		if (!stubs) return undefined;
+		const normalized = normalizeWorldUrl(url) ?? url;
+		const exact = stubs[normalized];
+		if (exact) return exact;
+		try {
+			const parsed = new URL(normalized);
+			if (parsed.pathname !== '/' && !parsed.search) {
+				parsed.pathname = parsed.pathname.endsWith('/')
+					? parsed.pathname.slice(0, -1)
+					: `${parsed.pathname}/`;
+				return stubs[parsed.href];
+			}
+		} catch {
+			// ignore invalid url
+		}
+		return undefined;
+	}
+
+	hasSearchStubHost(host: string): boolean {
+		const stubs = this.state.searchStubs;
+		if (!stubs) return false;
+		const target = host.trim().toLowerCase();
+		if (!target) return false;
+		return Object.values(stubs).some((stub) => stub.host === target);
+	}
+
+	getSearchInvalidationToken(): string {
+		return `${this.state.events.length}:${this.state.timeJumps?.length ?? 0}`;
 	}
 
 	recordDecision(decision: DecisionRecord): void {
@@ -273,6 +329,14 @@ export class WorldStateStore {
 	}): TimeJumpRecord {
 		const evictedUrls = Object.keys(this.state.pages);
 		this.state.pages = {};
+		if (this.state.searchCache) {
+			this.state.searchCache = {};
+		}
+		if (this.state.searchStubs) {
+			for (const url of evictedUrls) {
+				delete this.state.searchStubs[url];
+			}
+		}
 		const record: TimeJumpRecord = {
 			id: input.id,
 			from: input.from,

@@ -296,6 +296,9 @@ function formatWorldSourceForYaml(source: WorldSource) {
 				...(source.routing.external !== undefined
 					? { external: source.routing.external }
 					: {}),
+				...(source.routing.search !== undefined
+					? { search: source.routing.search }
+					: {}),
 				...(source.routing.passthrough !== undefined
 					? { passthrough: source.routing.passthrough }
 					: {}),

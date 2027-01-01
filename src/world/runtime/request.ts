@@ -1,32 +1,38 @@
 import { randomUUID } from 'node:crypto';
-import {
-	type FetchedResource,
-	fetchRealResource,
-} from '../../gateway/fetch.ts';
+import type { FetchedResource } from '../../gateway/fetch.ts';
 import type { WorldRequest, WorldResponse } from '../../gateway/index.ts';
 import type { ResolvedRoleConfig } from '../../llm/types.ts';
-import {
-	extractWorldHosts,
-	extractWorldUrls,
-	matchesAnyDomain,
-} from '../bundle.ts';
+import { extractWorldHosts, matchesAnyDomain } from '../bundle.ts';
 import type {
 	DecisionAction,
 	DecisionRecord,
 	DecisionSource,
 	RenderedPage,
 	SiteBlueprint,
-	TimeJumpRecord,
 	WorldBundle,
 } from '../schema.ts';
 import type { createAugmenter } from './augment.ts';
 import type { Clock } from './clock.ts';
+import {
+	augmentFetchedPage,
+	buildPassthroughPage,
+	resolveExternalPrefetch,
+	toHttpResponse,
+} from './external.ts';
 import { type createRenderer, renderNotFound } from './renderer.ts';
 import type { createDecisionRouter } from './router.ts';
+import type { createSearchRenderer, PublicSearchResponse } from './search.ts';
 import type { WorldStateStore } from './state.ts';
 
+export { augmentFetchedPage, toHttpResponse } from './external.ts';
+
 export type WorldActivityStage =
-	'fetching' | 'routing' | 'augmenting' | 'generating' | 'mutating';
+	| 'fetching'
+	| 'routing'
+	| 'augmenting'
+	| 'generating'
+	| 'mutating'
+	| 'searching';
 
 export type WorldActivityEvent =
 	| {
@@ -60,9 +66,11 @@ export interface WorldRuntime {
 	decide: ReturnType<typeof createDecisionRouter>;
 	augment: ReturnType<typeof createAugmenter>;
 	renderPage: ReturnType<typeof createRenderer>;
+	search: ReturnType<typeof createSearchRenderer>;
 	sitesByHost: Map<string, SiteBlueprint>;
 	worldHosts: Set<string>;
 	pendingGets: Map<string, Promise<WorldResponse | undefined>>;
+	pendingSearches: Map<string, Promise<PublicSearchResponse>>;
 	mutationEpoch: Map<string, number>;
 	getCacheEpoch: () => number;
 	staticCache: Map<string, WorldResponse>;
@@ -78,15 +86,6 @@ export interface RequestOutcomeFns {
 		reason?: string,
 		response?: DecisionRecord['response'],
 	) => void;
-}
-
-export function toHttpResponse(page: RenderedPage): WorldResponse {
-	return {
-		status: page.status,
-		contentType: page.contentType,
-		headers: page.headers,
-		body: page.body,
-	};
 }
 
 export function isExternalRuleHost(
@@ -116,29 +115,6 @@ export function addDiscoveredWorldHosts(
 	return added;
 }
 
-function buildPassthroughPage(
-	href: string,
-	host: string,
-	fetched: FetchedResource & { bodyText: string },
-): RenderedPage {
-	return {
-		url: href,
-		host,
-		private: false,
-		status: fetched.status,
-		contentType: fetched.contentType,
-		headers: fetched.headers,
-		title: fetched.title,
-		body: fetched.bodyText,
-		origin: 'passthrough',
-		summary: fetched.title
-			? `Real page: ${fetched.title}`
-			: `Real page (${fetched.status})`,
-		facts: [],
-		links: extractWorldUrls(fetched.bodyText).filter((l) => l !== href),
-	};
-}
-
 function selectContext(
 	bundle: WorldBundle,
 	store: WorldStateStore,
@@ -156,51 +132,6 @@ function selectContext(
 		if (page) relatedPages.push(page);
 	}
 	return { lore, relatedPages };
-}
-
-async function resolveExternalPrefetch(
-	rt: WorldRuntime,
-	req: WorldRequest,
-	href: string,
-	host: string,
-	now: Date,
-	isFreshEpoch: () => boolean,
-	{ emitStage, finish }: RequestOutcomeFns,
-): Promise<{
-	fetched?: FetchedResource;
-	shortCircuit?: WorldResponse;
-}> {
-	emitStage('fetching');
-	const fetched = await fetchRealResource(req.url, now, (hopHost) => {
-		const h = hopHost.toLowerCase();
-		return (
-			!rt.worldHosts.has(h) && !matchesAnyDomain(h, rt.bundle.routing.block)
-		);
-	});
-	if (fetched && (fetched.isStatic || fetched.isBinary)) {
-		const resp: WorldResponse = {
-			status: fetched.status,
-			contentType: fetched.contentType,
-			headers: fetched.headers,
-			body: fetched.bodyBytes ?? fetched.bodyText ?? '',
-		};
-		if (isFreshEpoch()) rt.staticCache.set(href, resp);
-		finish('passthrough', 'static');
-		return { fetched, shortCircuit: resp };
-	}
-	if (
-		fetched?.bodyText !== undefined &&
-		matchesAnyDomain(host, rt.bundle.routing.passthrough)
-	) {
-		const page = buildPassthroughPage(href, host, {
-			...fetched,
-			bodyText: fetched.bodyText,
-		});
-		if (isFreshEpoch()) rt.store.recordPage(page, false);
-		finish('passthrough', 'rule');
-		return { fetched, shortCircuit: toHttpResponse(page) };
-	}
-	return { fetched };
 }
 
 function recordGeneratedOutcome(params: {
@@ -243,6 +174,7 @@ function recordGeneratedOutcome(params: {
 	}
 	if (rendered.page.status >= 200 && rendered.page.status < 400) {
 		rt.mutationEpoch.set(host, (rt.mutationEpoch.get(host) ?? 0) + 1);
+		rt.pendingSearches.clear();
 		for (const pendingHref of rt.pendingGets.keys()) {
 			if (new URL(pendingHref).hostname.toLowerCase() === host) {
 				rt.pendingGets.delete(pendingHref);
@@ -287,64 +219,6 @@ function recordGeneratedOutcome(params: {
 	};
 }
 
-export async function augmentFetchedPage(params: {
-	rt: WorldRuntime;
-	href: string;
-	host: string;
-	fetched: FetchedResource & { bodyText: string };
-	now: Date;
-	brief: string;
-	lore: WorldBundle['lore'];
-	relatedPages: RenderedPage[];
-	requireEdits: boolean;
-	timeJumps?: TimeJumpRecord[];
-}): Promise<RenderedPage | undefined> {
-	const { rt, href, host, fetched, now, brief, lore, relatedPages, timeJumps } =
-		params;
-	const baseInput = {
-		url: href,
-		contentType: fetched.contentType,
-		originalBody: fetched.bodyText,
-		now,
-		premise: rt.bundle.premise,
-		lore,
-		relatedPages,
-		timeJumps,
-	};
-	const effectiveEdits = (result: { editsApplied: number; body: string }) =>
-		result.body === fetched.bodyText ? 0 : result.editsApplied;
-	let augmented = await rt.augment({ ...baseInput, brief });
-	if (
-		effectiveEdits(augmented) === 0 &&
-		(params.requireEdits || augmented.hitStepLimit)
-	) {
-		const retryReason = augmented.hitStepLimit
-			? 'applied 0 effective edits before hitting the step limit'
-			: 'applied 0 effective edits';
-		augmented = await rt.augment({
-			...baseInput,
-			brief: `${brief}\n\nRetry notice: The previous augmentation attempt ${retryReason}. Apply surgical replace_text edits now so this page reflects the world premise and aligns visible dates/timestamps with currentTimeUtc (${now.toISOString()}).`,
-		});
-		if (effectiveEdits(augmented) === 0) return undefined;
-	}
-	const { 'last-modified': _droppedLastMod, ...augmentHeaders } =
-		fetched.headers;
-	return {
-		url: href,
-		host,
-		private: false,
-		status: fetched.status,
-		contentType: fetched.contentType,
-		headers: augmentHeaders,
-		title: augmented.title,
-		body: augmented.body,
-		origin: 'augment',
-		summary: augmented.summary,
-		facts: augmented.facts,
-		links: extractWorldUrls(augmented.body).filter((l) => l !== href),
-	};
-}
-
 export async function executeRoutedRequest(
 	rt: WorldRuntime,
 	req: WorldRequest,
@@ -360,6 +234,7 @@ export async function executeRoutedRequest(
 	const isPrivate = rt.store.isPrivateHost(host);
 	const site = rt.sitesByHost.get(host);
 	const now = rt.clock.now();
+	const searchStub = isGet ? rt.store.getSearchStub(href) : undefined;
 	const isFreshEpoch = () =>
 		rt.getCacheEpoch() === cacheEpoch &&
 		(rt.mutationEpoch.get(host) ?? 0) === hostEpoch;
@@ -375,6 +250,7 @@ export async function executeRoutedRequest(
 				now,
 				isFreshEpoch,
 				outcome,
+				searchStub,
 			);
 			if (pre.shortCircuit) return pre.shortCircuit;
 			fetched = pre.fetched;
@@ -384,6 +260,7 @@ export async function executeRoutedRequest(
 			!isWorldHost &&
 			isGet &&
 			fetched?.bodyText !== undefined &&
+			!(searchStub && fetched.status >= 400) &&
 			matchesAnyDomain(host, rt.bundle.routing.augment)
 				? ('augment' as const)
 				: undefined;
@@ -400,6 +277,7 @@ export async function executeRoutedRequest(
 			site,
 			fetched,
 			forcedAction,
+			searchStub,
 		});
 		const decisionSource = forcedAction ? 'rule' : 'decision_model';
 
@@ -444,6 +322,7 @@ export async function executeRoutedRequest(
 				relatedPages,
 				requireEdits: forcedAction === 'augment',
 				timeJumps: rt.store.getTimeJumps(),
+				searchStub,
 			});
 			if (page) {
 				if (isFreshEpoch()) rt.store.recordPage(page, true);
@@ -467,6 +346,7 @@ export async function executeRoutedRequest(
 			events: rt.store.getEvents(isPrivate, host, 15),
 			timeJumps: rt.store.getTimeJumps(),
 			homeFiles: isPrivate ? rt.bundle.home : [],
+			searchStub,
 		});
 
 		const decisionResponse = recordGeneratedOutcome({

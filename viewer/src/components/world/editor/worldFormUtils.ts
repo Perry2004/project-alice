@@ -21,6 +21,8 @@ export interface WorldFormState {
 	vm?: WorldSource['vm'];
 	setup?: WorldSource['setup'];
 	external: ExternalPolicyChoice;
+	search: boolean;
+	explicitSearchTrue?: boolean;
 	explicitEmptyLists?: {
 		passthrough?: boolean;
 		augment?: boolean;
@@ -117,6 +119,7 @@ export function emptyWorldFormState(): WorldFormState {
 		nowUtc: currentUtcInputValue(),
 		premise: '',
 		external: 'auto',
+		search: true,
 		passthroughText: '',
 		augmentText: '',
 		blockText: '',
@@ -139,6 +142,8 @@ export function worldSourceToFormState(
 		...(source.vm ? { vm: source.vm } : {}),
 		...(source.setup ? { setup: source.setup } : {}),
 		external: routing?.external ?? 'auto',
+		search: routing?.search !== false,
+		explicitSearchTrue: routing?.search === true,
 		explicitEmptyLists: {
 			passthrough:
 				routing?.passthrough !== undefined && routing.passthrough.length === 0,
@@ -161,6 +166,8 @@ export function worldSourceToFormState(
 export function hasCustomRouting(state: WorldFormState): boolean {
 	return (
 		state.external !== 'auto' ||
+		!state.search ||
+		Boolean(state.explicitSearchTrue) ||
 		parseDomainLines(state.passthroughText).length > 0 ||
 		parseDomainLines(state.augmentText).length > 0 ||
 		parseDomainLines(state.blockText).length > 0 ||
@@ -222,6 +229,11 @@ export function buildWorldSourceFromForm(state: WorldFormState): {
 
 	const routingObj: NonNullable<WorldSource['routing']> = {
 		...(state.external !== 'auto' ? { external: state.external } : {}),
+		...(!state.search
+			? { search: false }
+			: state.explicitSearchTrue
+				? { search: true }
+				: {}),
 		...(passthrough.length > 0 || state.explicitEmptyLists?.passthrough
 			? { passthrough }
 			: {}),

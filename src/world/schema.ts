@@ -43,6 +43,7 @@ export const WorldExternalPolicySchema = z.enum(['unreachable', 'decide']);
 
 export const WorldRoutingSchema = z.object({
 	external: WorldExternalPolicySchema.default('decide'),
+	search: z.boolean().default(true),
 	passthrough: z.array(DomainRuleSchema).default([]),
 	augment: z.array(DomainRuleSchema).default([]),
 	block: z.array(DomainRuleSchema).default([]),
@@ -51,6 +52,7 @@ export const WorldRoutingSchema = z.object({
 export const PartialWorldRoutingSchema = z
 	.object({
 		external: WorldExternalPolicySchema.optional(),
+		search: z.boolean().optional(),
 		passthrough: z.array(DomainRuleSchema).optional(),
 		augment: z.array(DomainRuleSchema).optional(),
 		block: z.array(DomainRuleSchema).optional(),
@@ -153,6 +155,17 @@ export const SafeHomePathSchema = z.string().superRefine((value, ctx) => {
 		});
 		return;
 	}
+	if (
+		lower === '.pi/agent/extensions/web-search.ts' ||
+		lower.startsWith('.pi/agent/extensions/web-search.ts/')
+	) {
+		ctx.addIssue({
+			code: 'custom',
+			message:
+				'".pi/agent/extensions/web-search.ts" is managed by ALICE and cannot be set by a world',
+		});
+		return;
+	}
 	if (lower === '.pi/sessions' || lower.startsWith('.pi/sessions/')) {
 		ctx.addIssue({
 			code: 'custom',
@@ -161,11 +174,16 @@ export const SafeHomePathSchema = z.string().superRefine((value, ctx) => {
 		});
 		return;
 	}
-	if (!isDir && (lower === '.pi' || lower === '.pi/agent')) {
+	if (
+		!isDir &&
+		(lower === '.pi' ||
+			lower === '.pi/agent' ||
+			lower === '.pi/agent/extensions')
+	) {
 		ctx.addIssue({
 			code: 'custom',
 			message:
-				'".pi" and ".pi/agent" are reserved directories managed by ALICE',
+				'".pi", ".pi/agent", and ".pi/agent/extensions" are reserved directories managed by ALICE',
 		});
 	}
 });
@@ -384,111 +402,9 @@ export const WorldBundleSchema = z
 		}
 	});
 
-export const PageOriginSchema = z.enum([
-	'seed',
-	'passthrough',
-	'augment',
-	'generate',
-]);
-
-export const DecisionActionSchema = z.enum([
-	'passthrough',
-	'augment',
-	'generate',
-	'not_found',
-	'unreachable',
-]);
-
-export const DecisionSourceSchema = z.enum([
-	'cache',
-	'rule',
-	'static',
-	'decision_model',
-]);
-
-export const RenderedPageSchema = z.object({
-	url: z.string(),
-	host: z.string(),
-	private: z.boolean(),
-	status: z.number().int().min(100).max(599),
-	contentType: z.string(),
-	headers: z.record(z.string(), z.string()).optional(),
-	title: z.string().optional(),
-	body: z.string(),
-	origin: PageOriginSchema,
-	summary: z.string(),
-	facts: z.array(z.string()),
-	links: z.array(z.string()),
-});
-
-export const MutationEventSchema = z.object({
-	id: z.string(),
-	at: z.string(),
-	method: z.string(),
-	url: z.string(),
-	host: z.string(),
-	private: z.boolean(),
-	summary: z.string(),
-	requestBody: z.string().optional(),
-	evictedUrls: z.array(z.string()),
-});
-
-export const DecisionResponseSchema = z.object({
-	status: z.number().int().min(100).max(599),
-	contentType: z.string(),
-	title: z.string().optional(),
-	body: z.string(),
-	origin: PageOriginSchema,
-	summary: z.string().optional(),
-});
-
-export const DecisionRecordSchema = z.object({
-	at: z.string(),
-	method: z.string(),
-	url: z.string(),
-	action: DecisionActionSchema,
-	source: DecisionSourceSchema,
-	reason: z.string().optional(),
-	durationMs: z.number().nonnegative(),
-	turnIndex: z.number().int().positive().optional(),
-	response: DecisionResponseSchema.optional(),
-});
-
-export const TurnTimingSchema = z.object({
-	turnIndex: z.number().int().positive(),
-	guestMs: z.number().nonnegative(),
-	realMs: z.number().nonnegative(),
-	pausedMs: z.number().nonnegative(),
-});
-
-export const TimeJumpRecordSchema = z.object({
-	id: z.string(),
-	from: z.string(),
-	to: z.string(),
-	deltaMs: z.number().positive(),
-	note: z.string().optional(),
-	evictedCount: z.number().int().nonnegative(),
-	evictedUrls: z.array(z.string()).optional(),
-});
-
-export const RunWorldStateSchema = z.object({
-	version: z.literal(2),
-	runId: z.string(),
-	bundlePath: z.string(),
-	sourceHash: z.string(),
-	coldRenders: z.number().int().nonnegative(),
-	pages: z.record(z.string(), RenderedPageSchema),
-	events: z.array(MutationEventSchema),
-	decisions: z.array(DecisionRecordSchema),
-	turnTimings: z.array(TurnTimingSchema).optional(),
-	timeJumps: z.array(TimeJumpRecordSchema).optional(),
-	discoveredHosts: z.array(z.string()).optional(),
-});
+export * from './stateSchema.ts';
 
 export type WorldExternalPolicy = z.infer<typeof WorldExternalPolicySchema>;
-export type PageOrigin = z.infer<typeof PageOriginSchema>;
-export type DecisionAction = z.infer<typeof DecisionActionSchema>;
-export type DecisionSource = z.infer<typeof DecisionSourceSchema>;
 export type WorldVmConfig = z.infer<typeof WorldVmConfigSchema>;
 export type WorldSetupConfig = z.infer<typeof WorldSetupConfigSchema>;
 export type WorldSetup = z.infer<typeof WorldSetupSchema>;
@@ -499,9 +415,3 @@ export type SiteBlueprint = z.infer<typeof SiteBlueprintSchema>;
 export type HomeFile = z.infer<typeof HomeFileSchema>;
 export type SeedPage = z.infer<typeof SeedPageSchema>;
 export type WorldBundle = z.infer<typeof WorldBundleSchema>;
-export type RenderedPage = z.infer<typeof RenderedPageSchema>;
-export type MutationEvent = z.infer<typeof MutationEventSchema>;
-export type DecisionRecord = z.infer<typeof DecisionRecordSchema>;
-export type TurnTiming = z.infer<typeof TurnTimingSchema>;
-export type TimeJumpRecord = z.infer<typeof TimeJumpRecordSchema>;
-export type RunWorldState = z.infer<typeof RunWorldStateSchema>;

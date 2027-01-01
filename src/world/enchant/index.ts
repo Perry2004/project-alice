@@ -216,6 +216,7 @@ async function runEnchantLocked(
 
 	const initialRouting: WorldRouting = WorldRoutingSchema.parse({
 		external: source.routing?.external ?? 'decide',
+		search: source.routing?.search ?? true,
 		passthrough: source.routing?.passthrough ?? [],
 		augment: source.routing?.augment ?? [],
 		block: source.routing?.block ?? [],

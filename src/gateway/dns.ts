@@ -16,6 +16,7 @@ import {
 	type PublicHostLookupResult,
 	resolvePublicHostRecords,
 } from './fetch.ts';
+import { SEARCH_HOST } from './search.ts';
 import type { WorldTls } from './tls.ts';
 
 export { GATEWAY_LAN_IP } from './dnsRegistry.ts';
@@ -112,6 +113,7 @@ function attachNetworkHooks(
 		registry: HostRegistry;
 		town: {
 			hasHost(hostname: string): boolean;
+			hasSearchStubHost?(hostname: string): boolean;
 			routing: WorldRouting;
 		};
 		inferenceIp: string;
@@ -176,7 +178,9 @@ function attachNetworkHooks(
 			if (deps.town.hasHost(raw)) return raw;
 			if (
 				!matchesAnyDomain(raw, deps.town.routing.block) &&
-				deps.registry.hasActiveExternalHost(raw)
+				(deps.registry.hasActiveExternalHost(raw) ||
+					(deps.town.routing.external !== 'unreachable' &&
+						Boolean(deps.town.hasSearchStubHost?.(raw))))
 			) {
 				return raw;
 			}
@@ -211,6 +215,9 @@ function attachNetworkHooks(
 			const allowed =
 				(message.dstIP === deps.inferenceIp &&
 					message.dstPort === deps.inferencePort) ||
+				(deps.town.routing.search !== false &&
+					message.dstIP === GATEWAY_LAN_IP &&
+					message.dstPort === 80) ||
 				(deps.registry.isWebIp(message.dstIP) &&
 					(message.dstPort === 80 ||
 						(deps.tls !== undefined && message.dstPort === 443)));
@@ -308,6 +315,7 @@ function createTlsTransitionController() {
 export function createWorldDns(
 	town: {
 		hasHost(hostname: string): boolean;
+		hasSearchStubHost?(hostname: string): boolean;
 		listHosts(): string[];
 		routing: WorldRouting;
 	},
@@ -398,6 +406,16 @@ export function createWorldDns(
 			);
 		}
 
+		if (name === SEARCH_HOST) {
+			if (town.routing.search === false) {
+				return respond(Packet.RCODE.NXDOMAIN);
+			}
+			return respond(
+				Packet.RCODE.NOERROR,
+				question.type === Packet.TYPE.A ? [GATEWAY_LAN_IP] : undefined,
+			);
+		}
+
 		if (town.hasHost(name)) {
 			return respond(
 				Packet.RCODE.NOERROR,
@@ -452,6 +470,14 @@ export function createWorldDns(
 		}
 		if (!superseded) {
 			registry.revokeExternalHost(name, generation);
+		}
+		if (lookup.status === 'not_found' && town.hasSearchStubHost?.(name)) {
+			return respond(
+				Packet.RCODE.NOERROR,
+				question.type === Packet.TYPE.A
+					? [registry.allocateVirtualIp(name)]
+					: undefined,
+			);
 		}
 		return respond(
 			lookup.status === 'not_found'

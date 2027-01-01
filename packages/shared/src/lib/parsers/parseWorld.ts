@@ -186,6 +186,9 @@ export function parseWorldSource(rawWorldSource: unknown): WorldSource | null {
 						wsRouting.external === 'decide'
 							? { external: wsRouting.external }
 							: {}),
+						...(typeof wsRouting.search === 'boolean'
+							? { search: wsRouting.search }
+							: {}),
 						...(Array.isArray(wsRouting.passthrough)
 							? { passthrough: strList(wsRouting.passthrough) }
 							: {}),
@@ -216,6 +219,7 @@ export function parseWorldSnapshot(
 			: {};
 	const routing: WorldRouting = {
 		external: rawRouting.external === 'unreachable' ? 'unreachable' : 'decide',
+		search: rawRouting.search !== false,
 		passthrough: strList(rawRouting.passthrough),
 		augment: strList(rawRouting.augment),
 		block: strList(rawRouting.block),

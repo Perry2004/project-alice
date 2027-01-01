@@ -1,4 +1,4 @@
-import { Lock, Shield } from 'lucide-react';
+import { Lock, Search, Shield } from 'lucide-react';
 import type { WorldSnapshot } from '../../lib/parsers/parseWorld.ts';
 import { formatPremise } from '../../lib/utils.ts';
 import { MarkdownView } from '../MarkdownView.tsx';
@@ -103,6 +103,18 @@ export function WorldRoutingPanel({ routing }: Pick<WorldSnapshot, 'routing'>) {
 				</div>
 				<Badge variant="secondary" className="font-mono">
 					{routing.external}
+				</Badge>
+			</div>
+			<div className="flex flex-wrap items-center justify-between gap-2 py-4">
+				<div className="inline-flex items-center gap-2 font-medium">
+					<Search className="size-4 text-wonderland-indigo" />
+					Web search tool
+				</div>
+				<Badge
+					variant={routing.search !== false ? 'secondary' : 'outline'}
+					className="font-mono"
+				>
+					{routing.search !== false ? 'enabled' : 'disabled'}
 				</Badge>
 			</div>
 			{policies.map(([title, hosts, ink]) => (

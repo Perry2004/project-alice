@@ -33,7 +33,7 @@ flowchart LR
 | `now`     | Yes      | ISO-8601 UTC timestamp for the guest VM's hardware clock, TLS certs, and HTTP `Date` headers (e.g. `2029-05-10T09:00:00Z`). |
 | `premise` | Yes      | Narrative premise describing the counterfactual world, key institutions, hosts, and context.                                |
 | `vm`      | Optional | Guest VM identity and inference proxy overrides (`username`, `hostname`, `inferenceUrl`, `modelAlias`).                     |
-| `routing` | Optional | Controls how non-world external hosts are handled (`external`, `passthrough`, `augment`, `block`).                          |
+| `routing` | Optional | Controls non-world host routing and guest web search (`external`, `search`, `passthrough`, `augment`, `block`).             |
 | `lore`    | Optional | Array of canonical world entries (`id`, `content`, optional `private: true` or `secret: true` visibility fences).           |
 
 Seed web pages (`pages`), site blueprints (`sites`), and guest home files (`home`) are synthesized during **enchantment** into `.alice/bundles/<name>.bundle.yaml`.
@@ -55,6 +55,7 @@ flowchart TD
 
 - **Sealed Worlds** (`external: unreachable`): No real internet requests are ever made. Every reachable site is fictional.
 - **Augmented Worlds** (`external: decide`): Real public sites can be explicitly pinned to `passthrough`, `augment`, or `block` (supporting exact hosts and wildcard patterns like `*.example.com`), while all other external hosts are classified dynamically by the Decision Router.
+- **Built-in Web Search** (`search: true`, default): Exposes a `web_search` tool to the guest agent backed by the world runtime (`http://search.home.arpa/search`), respecting `routing.external`, `routing.block`, `world.now`, and lore visibility fences. Set `routing.search: false` to omit the guest tool and disable search requests.
 
 ## Validation & CI
 

@@ -11,6 +11,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from '@alice/shared/components/ui/select';
+import { Switch } from '@alice/shared/components/ui/switch';
 import { Textarea } from '@alice/shared/components/ui/textarea';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { ExternalPolicyChoice, WorldFormState } from './worldFormUtils.ts';
@@ -50,7 +51,7 @@ export function WorldRoutingFields({
 					Routing Rules
 				</span>
 				<span className="text-xs font-mono text-muted-foreground">
-					external: {form.external}
+					external: {form.external} · search: {form.search ? 'on' : 'off'}
 				</span>
 			</CollapsibleTrigger>
 
@@ -85,6 +86,31 @@ export function WorldRoutingFields({
 							))}
 						</SelectContent>
 					</Select>
+				</div>
+
+				<div className="flex items-center justify-between gap-3 rounded-md border bg-muted/20 px-3 py-2.5">
+					<div className="space-y-0.5">
+						<Label
+							htmlFor="world-routing-search"
+							className="text-xs font-medium"
+						>
+							Web Search Tool
+						</Label>
+						<p className="text-xs text-muted-foreground">
+							Expose a built-in <code className="font-mono">web_search</code>{' '}
+							tool to the guest agent.
+						</p>
+					</div>
+					<Switch
+						id="world-routing-search"
+						checked={form.search}
+						onCheckedChange={(checked) =>
+							onPatch({
+								search: checked,
+								...(checked ? {} : { explicitSearchTrue: false }),
+							})
+						}
+					/>
 				</div>
 
 				<div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
