@@ -11,7 +11,7 @@ The local HTTP/SSE server powers the Project ALICE Web UI (`viewer/`). It is bui
 - `.alice/runs/<runId>/world.json` -- Runtime world state snapshot (cached/generated/augmented pages, visit log, and time jump records).
 - `.alice/runs/<runId>/bundle.json` -- Snapshot of the world bundle used by the run.
 - `.alice/runs/<runId>/meta.json` -- Run metadata (status, timestamps, config, and session info).
-- `.alice/runs/<runId>/disk.qcow2` -- Per-run copy-on-write VM disk overlay backed by the shared `.alice/hvf/*.ext4` base image.
+- `.alice/runs/<runId>/disk.qcow2` -- Per-run copy-on-write VM disk overlay backed by the shared `.alice/vm/*.ext4` base image.
 - `.alice/runs/<runId>/.lock` -- Multi-process lock file guarding active run mutations.
 
 Legacy flat `.alice/runs/<runId>.*` files remain readable via `resolveRunPaths()` for backwards compatibility.

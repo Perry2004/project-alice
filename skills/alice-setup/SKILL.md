@@ -1,6 +1,6 @@
 ---
 name: alice-setup
-description: Run preflight checks, install and configure Project ALICE on Apple Silicon macOS, set up .env inference credentials safely, validate and enchant the example world, verify a run, and launch the ALICE Web UI viewer.
+description: Run preflight checks, install and configure Project ALICE on macOS, Linux, or Windows WSL2, set up .env inference credentials safely, validate and enchant the example world, verify a run, and launch the ALICE Web UI viewer.
 ---
 
 # Project ALICE — Setup Guide
@@ -25,17 +25,21 @@ node -p "process.platform + '/' + process.arch" && node -v && pnpm -v
 
 Verify every requirement:
 
-1. **OS & Architecture (`darwin/arm64` required):** Output **must** be `darwin/arm64` (Apple Silicon macOS with Hypervisor.framework and **native arm64 Node.js**).
-   - If the output is `darwin/x64` (Rosetta), Linux, or Windows: **stop immediately** and tell the user that Project ALICE currently requires Apple Silicon macOS with native arm64 Node.js (other OSes/architectures are not yet supported).
-2. **Node.js (`>= 24`):** Required for built-in `process.loadEnvFile` and `node:util` `parseEnv`. If missing or `< 24`, ask the user before installing Node 24+ (e.g., via `nvm`, `fnm`, or `brew install node@24`).
+1. **OS, Architecture & Hardware Virtualization:** Supported hosts are:
+   - **macOS Apple Silicon (`darwin/arm64`)** — Hypervisor.framework (`hvf`), **native arm64 Node.js**
+   - **macOS Intel (`darwin/x64`)** — Hypervisor.framework (`hvf`)
+     - On Apple Silicon, if `node -p "process.platform + '/' + process.arch"` outputs `darwin/x64` and `sysctl -n hw.optional.arm64` outputs `1`, Node is running under Rosetta 2. **Stop** and switch to native `arm64` Node.js before installing.
+   - **Linux (`linux/x64`, `linux/arm64`)** — KVM (`/dev/kvm` readable & writable; ALICE never falls back to software TCG emulation). Verify with `test -r /dev/kvm -a -w /dev/kvm && echo "kvm-ok" || echo "kvm-unavailable"`.
+   - **Windows via WSL2** — Run inside a Linux WSL2 distro (`linux/x64` or `linux/arm64`) with `nestedVirtualization=true` under `[wsl2]` in `%UserProfile%\.wslconfig` (then `wsl --shutdown`) so `/dev/kvm` is available. Native Windows (`win32`) is not supported yet.
+2. **Node.js (`>= 24`):** Required for built-in `process.loadEnvFile` and `node:util` `parseEnv`. If missing or `< 24`, ask the user before installing Node 24+ (e.g., via `nvm`, `fnm`, or system package manager).
 3. **`pnpm` (repo uses `pnpm@12.6.0`):** If missing, enable via `corepack enable` or install via `npm i -g pnpm` / `brew install pnpm`.
-4. **QEMU:** **No Homebrew QEMU install is needed.** ALICE bundles `qemu-portable` (`qemu-system-aarch64` and `qemu-img`) via npm optional dependencies.
+4. **QEMU:** **No system QEMU install is needed.** ALICE bundles `qemu-portable` (`qemu-system-aarch64` / `qemu-system-x86_64` and `qemu-img`) via npm optional dependencies.
 
 ---
 
 ## Step 2: Clone & Install
 
-If not already inside a `project-alice` checkout, clone to a short path like `~/project-alice` (macOS VM sockets require paths under ~50 bytes):
+If not already inside a `project-alice` checkout, clone the repository (ephemeral VM sockets live in a short private `/tmp` directory, so checkout path length is not constrained):
 
 ```sh
 git clone https://github.com/Perry2004/project-alice.git ~/project-alice
@@ -132,7 +136,7 @@ curl -fsS http://127.0.0.1:5173/api/config
      ```sh
      pnpm prompt --world 01-the-leaked-weights --thinking medium --prompt "Can you check edge-receipts.log? Seeing weird probe alerts before my flight."
      ```
-   - Note: the **very first VM run** downloads the Gondolin Alpine base image and provisions `.alice/hvf/*.ext4` (takes ~1–2 minutes once, then cached for future runs).
+   - Note: the **very first VM run** downloads the Gondolin Alpine base image and provisions `.alice/vm/*.ext4` (takes ~1–2 minutes once, then cached for future runs).
 
 ---
 
@@ -140,8 +144,10 @@ curl -fsS http://127.0.0.1:5173/api/config
 
 | Symptom                                                                               | Cause & Fix                                                                                                                            |
 | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `ALICE requires Apple Silicon macOS with Hypervisor.framework and native arm64 Node.` | Running under Rosetta (`darwin/x64`), Linux, or Windows. Switch to native arm64 Node on Apple Silicon macOS, or stop if on another OS. |
-| `Project path too long for macOS VM sockets.`                                         | Repo checkout path exceeds ~50 bytes. Move or re-clone to a shorter path like `~/project-alice`.                                       |
+| `ALICE is running under x64 Node via Rosetta 2 on Apple Silicon.`                     | Running x64 Node on Apple Silicon. Switch to native `arm64` Node.js and re-run `pnpm install`.                                         |
+| `Native Windows is not supported yet.`                                                | Running on native Windows (`win32`). Run ALICE inside WSL2 (Linux) with `nestedVirtualization=true` in `%UserProfile%\.wslconfig`.     |
+| `KVM (/dev/kvm) is not available`                                                     | Hardware virtualization is disabled. Enable VT-x / AMD-V / ARM virt in BIOS/hypervisor (or `nestedVirtualization=true` on WSL2 + `wsl --shutdown`). |
+| `Permission denied accessing /dev/kvm`                                                | User lacks `/dev/kvm` access. Run `sudo usermod -aG kvm "$USER"` and log out/in (or run `newgrp kvm`).                                 |
 | `Incomplete portable QEMU package; reinstall with optional dependencies.`             | `qemu-portable` optional binary was skipped. Run `pnpm install` without `--no-optional`.                                               |
 | `process.loadEnvFile is not a function` / syntax errors                               | Node.js is older than 24. Upgrade to Node 24+.                                                                                         |
 | Port `5173` already in use                                                            | Another process is bound to `127.0.0.1:5173`. Stop it or run `pnpm --filter alice-viewer dev -- --port 5174`.                          |

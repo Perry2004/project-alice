@@ -26,7 +26,7 @@ export async function bootWorldSession(options: {
 	bundlePath: string;
 	runId: string;
 	runsDir?: string;
-	hvfDir?: string;
+	vmDir?: string;
 	diskPath?: string;
 	worldStatePath?: string;
 	resume?: boolean;
@@ -93,7 +93,7 @@ export async function bootWorldSession(options: {
 				{ gatewayApiKey },
 			),
 			clock.seconds,
-			options.hvfDir ? resolve(options.hvfDir) : undefined,
+			options.vmDir ? resolve(options.vmDir) : undefined,
 			{
 				diskPath: options.diskPath,
 				resume,

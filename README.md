@@ -53,7 +53,7 @@
 ## Quickstart
 
 > [!NOTE]
-> **Requires:** Apple Silicon macOS (<kbd>darwin/arm64</kbd>) and Node 24 + `pnpm`. Support for other OSes and architectures is in progress.
+> **Requires:** Node 24 + `pnpm` on macOS (<kbd>darwin/arm64</kbd> or <kbd>darwin/x64</kbd> with HVF), Linux (<kbd>linux/x64</kbd> or <kbd>linux/arm64</kbd> with `/dev/kvm`), or Windows via **WSL2** with nested virtualization enabled.
 
 ```sh
 pnpm install && pnpm start

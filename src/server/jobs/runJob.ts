@@ -180,7 +180,7 @@ async function bootAndAttachRunJob(
 			bundlePath,
 			runId,
 			runsDir,
-			hvfDir: resolve(repoRoot, '.alice/hvf'),
+			vmDir: resolve(repoRoot, '.alice/vm'),
 			diskPath: paths.diskPath,
 			worldStatePath: paths.worldPath,
 			resume,

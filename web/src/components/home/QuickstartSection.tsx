@@ -94,13 +94,21 @@ export function QuickstartSection() {
 					Quickstart
 				</h2>
 				<p className="text-base leading-relaxed text-muted-foreground">
-					Requires Apple Silicon macOS (
+					Requires Node 24 +{' '}
+					<code className="font-mono text-sm text-foreground">pnpm</code> on
+					macOS (
 					<code className="font-mono text-sm text-foreground">
 						darwin/arm64
-					</code>
-					), Node 24, and{' '}
-					<code className="font-mono text-sm text-foreground">pnpm</code>.
-					Support for other operating systems and architectures is in progress.
+					</code>{' '}
+					or{' '}
+					<code className="font-mono text-sm text-foreground">darwin/x64</code>
+					), Linux (
+					<code className="font-mono text-sm text-foreground">linux/x64</code>{' '}
+					or{' '}
+					<code className="font-mono text-sm text-foreground">linux/arm64</code>{' '}
+					with{' '}
+					<code className="font-mono text-sm text-foreground">/dev/kvm</code>
+					), or Windows via WSL2.
 				</p>
 				<CodeBlock
 					code={QUICKSTART_CMD}
