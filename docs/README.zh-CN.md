@@ -53,7 +53,7 @@
 ## 快速开始
 
 > [!NOTE]
-> **环境要求：** Apple Silicon macOS（<kbd>darwin/arm64</kbd>）与 Node 24 + `pnpm`。其他操作系统与架构支持正在开发中。
+> **环境要求：** Node 24 + `pnpm`，支持 macOS（<kbd>darwin/arm64</kbd> / <kbd>darwin/x64</kbd>，需 HVF）、Linux（<kbd>linux/x64</kbd> / <kbd>linux/arm64</kbd>，需 `/dev/kvm`），以及开启嵌套虚拟化的 Windows **WSL2**。
 
 ```sh
 pnpm install && pnpm start

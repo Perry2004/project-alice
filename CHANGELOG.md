@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-02
+
+### Added
+
+- Added multi-OS host support for macOS Intel (`darwin/x64` with HVF) and Linux (`linux/x64` and `linux/arm64` with KVM, including Windows WSL2 with nested virtualization) alongside Apple Silicon macOS (`darwin/arm64`).
+
+### Changed
+
+- Renamed the default VM storage directory from `.alice/hvf` to `.alice/vm` and moved ephemeral VM Unix sockets to a short private (`0700`) temp directory so deep checkout paths no longer hit OS socket path limits.
+
 ## [0.1.4] - 2027-01-01
 
 ### Added

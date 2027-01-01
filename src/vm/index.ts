@@ -6,13 +6,20 @@ import {
 	rmSync,
 	writeFileSync,
 } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { VM as Guest, VMOptions } from '@earendil-works/gondolin';
-import { resolveQemuBinary } from 'qemu-portable';
 import { acquireFileLockWithWait } from '../locks.ts';
 import { createLogger } from '../logger.ts';
 import type { WorldSetup } from '../world/schema.ts';
+import {
+	ensurePrivateSocketBaseDir,
+	type QemuCommand,
+	resolvePortableQemu,
+	resolveVmPlatform,
+	type VmPlatformConfig,
+	validateVmRuntimeSocketDir,
+} from './platform.ts';
 import {
 	createRunDiskOverlay,
 	ensureProvisionedBaseImage,
@@ -49,10 +56,11 @@ function shellQuote(value: string): string {
 // kernel cmdline tokens when running with vfs: null.
 function createGuestQemuWrapper(
 	dir: string,
+	qemuCommand: QemuCommand,
 	qemuPath: string,
 	rtcEpochSeconds?: number,
 ): string {
-	const wrapperPath = resolve(dir, 'qemu-system-aarch64');
+	const wrapperPath = resolve(dir, qemuCommand);
 	const rtcOpt =
 		rtcEpochSeconds !== undefined
 			? `base=${new Date(rtcEpochSeconds * 1000).toISOString().slice(0, 19)},clock=vm`
@@ -64,15 +72,24 @@ function createGuestQemuWrapper(
 
 async function prepareVmImage(params: {
 	root: string;
-	dir: string;
+	runtimeDir: string;
 	disk: string;
 	resume: boolean;
+	target: VmPlatformConfig;
 	qemuPath: string;
 	imageToolPath: string;
 	isCancelled?: () => boolean;
 }) {
-	const { root, dir, disk, resume, qemuPath, imageToolPath, isCancelled } =
-		params;
+	const {
+		root,
+		runtimeDir,
+		disk,
+		resume,
+		target,
+		qemuPath,
+		imageToolPath,
+		isCancelled,
+	} = params;
 	const { ensureImageSelector, VM } = await import('@earendil-works/gondolin');
 	const lockPath = resolve(root, '.provision.lock');
 	const releaseLock = await acquireFileLockWithWait(lockPath, {
@@ -91,18 +108,20 @@ async function prepareVmImage(params: {
 		if (!buildId) throw Error('Missing Alpine image build ID');
 		const sandbox = {
 			vmm: 'qemu' as const,
-			accel: 'hvf',
+			accel: target.accel,
+			machineType: target.machineType,
+			cpu: target.cpu,
 			qemuPath,
 			imagePath: assetDir,
 			autoRestart: false,
 			rootDiskPath: disk,
 			rootDiskFormat: 'qcow2' as const,
-			virtioSocketPath: resolve(dir, 'ctrl'),
-			virtioFsSocketPath: resolve(dir, 'fs'),
-			virtioSshSocketPath: resolve(dir, 'ssh'),
-			virtioIngressSocketPath: resolve(dir, 'ingress'),
-			netSocketPath: resolve(dir, 'net'),
-			mitmCertDir: resolve(dir, 'ca'),
+			virtioSocketPath: resolve(runtimeDir, 'ctrl'),
+			virtioFsSocketPath: resolve(runtimeDir, 'fs'),
+			virtioSshSocketPath: resolve(runtimeDir, 'ssh'),
+			virtioIngressSocketPath: resolve(runtimeDir, 'ingress'),
+			netSocketPath: resolve(runtimeDir, 'net'),
+			mitmCertDir: resolve(runtimeDir, 'ca'),
 		};
 		const cachePath = resume
 			? undefined
@@ -116,7 +135,7 @@ async function prepareVmImage(params: {
 export async function boot(
 	options: VMOptions,
 	rtcEpochSeconds?: number,
-	root = resolve('.alice/hvf'),
+	root = resolve('.alice/vm'),
 	diskOptions?: {
 		diskPath?: string;
 		resume?: boolean;
@@ -124,32 +143,19 @@ export async function boot(
 		isCancelled?: () => boolean;
 	},
 ) {
-	if (process.platform !== 'darwin' || process.arch !== 'arm64')
-		throw Error(
-			'ALICE requires Apple Silicon macOS with Hypervisor.framework and native arm64 Node.',
-		);
-	// The longest session socket suffix is /s/<UUID>.sock on macOS.
-	if (Buffer.byteLength(root) + 44 >= 104)
-		throw Error(
-			'Project path too long for macOS VM sockets. Use a shorter checkout path.',
-		);
-	const qemu = resolveQemuBinary('qemu-system-aarch64', {
-		preferSystem: false,
-	});
-	const imageTool = resolveQemuBinary('qemu-img', { preferSystem: false });
-	if (!qemu.firmwareDir || qemu.packageRoot !== imageTool.packageRoot)
-		throw Error(
-			'Incomplete portable QEMU package; reinstall with optional dependencies.',
-		);
+	const target = resolveVmPlatform();
+	const { qemuPath, imageToolPath } = resolvePortableQemu(target);
+	const { baseDir, sessionsDir } = ensurePrivateSocketBaseDir(target);
 	mkdirSync(root, { recursive: true, mode: 0o700 });
 	Object.assign(process.env, {
 		GONDOLIN_IMAGE_STORE: resolve(root, 'images'),
-		GONDOLIN_SESSIONS_DIR: resolve(root, 's'),
+		GONDOLIN_SESSIONS_DIR: sessionsDir,
 	});
-	const dir = mkdtempSync(resolve(root, 'vm-'));
+	const runtimeDir = mkdtempSync(join(baseDir, 'v-'));
+	validateVmRuntimeSocketDir(runtimeDir, target);
 	const disk = diskOptions?.diskPath
 		? resolve(diskOptions.diskPath)
-		: resolve(dir, 'disk.qcow2');
+		: resolve(runtimeDir, 'disk.qcow2');
 	if (diskOptions?.diskPath) {
 		mkdirSync(dirname(disk), { recursive: true, mode: 0o700 });
 	}
@@ -183,7 +189,7 @@ export async function boot(
 			try {
 				await vm?.close();
 			} finally {
-				rmSync(dir, { recursive: true, force: true });
+				rmSync(runtimeDir, { recursive: true, force: true });
 			}
 		}
 		if (syncError) throw syncError;
@@ -194,15 +200,16 @@ export async function boot(
 			if (!existsSync(disk)) {
 				throw Error(`Saved VM disk not found at ${disk}`);
 			}
-			verifyQcow2BackingFile(disk, imageTool.path);
+			verifyQcow2BackingFile(disk, imageToolPath);
 		}
 		const { VM, sandbox, cachePath } = await prepareVmImage({
 			root,
-			dir,
+			runtimeDir,
 			disk,
 			resume,
-			qemuPath: qemu.path,
-			imageToolPath: imageTool.path,
+			target,
+			qemuPath,
+			imageToolPath,
 			isCancelled: diskOptions?.isCancelled,
 		});
 		if (cachePath) {
@@ -212,17 +219,18 @@ export async function boot(
 					root,
 					cachePath,
 					diskOptions.setup,
-					imageTool.path,
+					imageToolPath,
 					{ isCancelled: diskOptions?.isCancelled },
 				);
-				createRunDiskOverlay(layerPath, disk, imageTool.path, 'qcow2');
+				createRunDiskOverlay(layerPath, disk, imageToolPath, 'qcow2');
 			} else {
-				createRunDiskOverlay(cachePath, disk, imageTool.path, 'raw');
+				createRunDiskOverlay(cachePath, disk, imageToolPath, 'raw');
 			}
 		}
 		const guestQemuPath = createGuestQemuWrapper(
-			dir,
-			qemu.path,
+			runtimeDir,
+			target.qemuCommand,
+			qemuPath,
 			rtcEpochSeconds,
 		);
 		// Gondolin 0.14 exposes QMP only with idle pause enabled. Its own timer
@@ -243,7 +251,7 @@ export async function boot(
 		// round trip confirms the child is ready for monitor negotiation.
 		const ready = await guest.exec(['/bin/true']);
 		if (!ready.ok) throw Error('QEMU guest failed its readiness check');
-		monitor = await connectMonitor(dir, () => guest.close());
+		monitor = await connectMonitor(runtimeDir, () => guest.close());
 		return { vm: guest, monitor, close };
 	} catch (error) {
 		await close();

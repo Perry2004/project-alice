@@ -93,7 +93,11 @@ export async function ensureProvisionedBaseImage(
 	const cache = resolve(root, cacheName);
 	const pointerPath = resolve(root, `${buildId}-${revision}.current`);
 	const stagingDisk = resolve(root, `.provision-${process.pid}-${genId}.ext4`);
-	log.info({ cache }, 'Preparing Alpine and Pi with packaged QEMU/HVF');
+	const accelLabel = (sandbox.accel ?? 'qemu').toUpperCase();
+	log.info(
+		{ cache, accel: sandbox.accel, arch: process.arch },
+		`Preparing Alpine and Pi with packaged QEMU/${accelLabel} (${process.arch})`,
+	);
 	try {
 		cloneDiskFile(resolve(assetDir, 'rootfs.ext4'), stagingDisk);
 		execFileSync(imageTool, ['resize', '-f', 'raw', stagingDisk, '3G']);
