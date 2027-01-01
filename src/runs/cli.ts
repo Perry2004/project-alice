@@ -7,6 +7,7 @@ import {
 	DEFAULT_MODEL_ALIAS,
 	type StartConfig,
 } from '../config.ts';
+import { collectRoleApiKeys } from '../llm/provider.ts';
 import {
 	checkBundleStaleness,
 	defaultBundlePath,
@@ -139,12 +140,12 @@ function prepareCliResume(cli: StartConfig, rawRunId: string): CliRunPlan {
 			bundle = snap;
 		}
 
-		const model = exp.model ? cli.model : meta.model;
-		const worldModel = exp.worldModel ? cli.worldModel : meta.worldModel;
+		const model = exp.model ? cli.agent.model : meta.model;
+		const worldModel = exp.worldModel ? cli.world.model : meta.worldModel;
 		const decisionModel = exp.decisionModel
-			? cli.decisionModel
+			? cli.decision.model
 			: meta.decisionModel;
-		const thinking = exp.thinking ? cli.thinking : meta.thinking;
+		const thinking = exp.thinking ? cli.agent.thinking : meta.thinking;
 		const previousMeta: RunMeta = { ...meta };
 		const clockState = readResumeClockState(
 			runId,
@@ -183,10 +184,9 @@ function prepareCliResume(cli: StartConfig, rawRunId: string): CliRunPlan {
 			runConfig: {
 				...cli,
 				...meta.vm,
-				model,
-				worldModel,
-				decisionModel,
-				thinking,
+				agent: { ...cli.agent, model, thinking },
+				world: { ...cli.world, model: worldModel },
+				decision: { ...cli.decision, model: decisionModel },
 				bundlePath,
 				worldPath,
 			},
@@ -213,12 +213,12 @@ function prepareCliRerun(cli: StartConfig, rawSourceRunId: string): CliRunPlan {
 		throw Error(`Run "${sourceRunId}" metadata not found; cannot re-run.`);
 	}
 	const exp = cli.cliExplicit ?? {};
-	const model = exp.model ? cli.model : meta.model;
-	const worldModel = exp.worldModel ? cli.worldModel : meta.worldModel;
+	const model = exp.model ? cli.agent.model : meta.model;
+	const worldModel = exp.worldModel ? cli.world.model : meta.worldModel;
 	const decisionModel = exp.decisionModel
-		? cli.decisionModel
+		? cli.decision.model
 		: meta.decisionModel;
-	const thinking = exp.thinking ? cli.thinking : meta.thinking;
+	const thinking = exp.thinking ? cli.agent.thinking : meta.thinking;
 
 	const savedPrompt =
 		meta.prompt?.trim() || extractFirstUserPrompt(sourcePaths.sessionPath);
@@ -251,7 +251,14 @@ function prepareCliRerun(cli: StartConfig, rawSourceRunId: string): CliRunPlan {
 		const runId = `${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}`;
 		const paths = ensureRunDir(runId);
 		releaseLock = acquireRunLock(runId);
-		const safePrompt = redactSecrets(prompt, [cli.key, cli.decisionApiKey]);
+		const safePrompt = redactSecrets(
+			prompt,
+			collectRoleApiKeys({
+				agent: cli.agent,
+				world: cli.world,
+				decision: cli.decision,
+			}),
+		);
 		saveBundleSnapshot(runId, bundle);
 		writeRunMeta(
 			runId,
@@ -277,10 +284,9 @@ function prepareCliRerun(cli: StartConfig, rawSourceRunId: string): CliRunPlan {
 			runConfig: {
 				...cli,
 				...vm,
-				model,
-				worldModel,
-				decisionModel,
-				thinking,
+				agent: { ...cli.agent, model, thinking },
+				world: { ...cli.world, model: worldModel },
+				decision: { ...cli.decision, model: decisionModel },
 				bundlePath,
 				worldPath,
 				prompt,
@@ -310,7 +316,14 @@ export function prepareCliRun(cli: StartConfig): CliRunPlan {
 		const runId = `${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}`;
 		const paths = ensureRunDir(runId);
 		releaseLock = acquireRunLock(runId);
-		const safePrompt = redactSecrets(cli.prompt, [cli.key, cli.decisionApiKey]);
+		const safePrompt = redactSecrets(
+			cli.prompt,
+			collectRoleApiKeys({
+				agent: cli.agent,
+				world: cli.world,
+				decision: cli.decision,
+			}),
+		);
 		saveBundleSnapshot(runId, bundle);
 		writeRunMeta(
 			runId,
@@ -320,10 +333,10 @@ export function prepareCliRun(cli: StartConfig): CliRunPlan {
 				worldPath: cli.worldPath,
 				bundlePath: cli.bundlePath,
 				prompt: safePrompt,
-				model: cli.model,
-				worldModel: cli.worldModel,
-				decisionModel: cli.decisionModel,
-				thinking: cli.thinking,
+				model: cli.agent.model,
+				worldModel: cli.world.model,
+				decisionModel: cli.decision.model,
+				thinking: cli.agent.thinking,
 				vm,
 				lastWorldClockMs: Date.parse(bundle.now),
 			}),

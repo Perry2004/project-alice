@@ -2,19 +2,17 @@ import { EventEmitter } from 'node:events';
 import { resolve } from 'node:path';
 import { HTTPException } from 'hono/http-exception';
 import type { EnchantConfig, ThinkingLevel } from '../../config.ts';
-import { readServerEnv } from '../../envFile.ts';
 import { LockError } from '../../locks.ts';
 import { createLogger } from '../../logger.ts';
 import { defaultBundlePath, resolveWorldLocation } from '../../world/bundle.ts';
-
-const log = createLogger('server:enchant');
-
 import {
 	acquireEnchantLock,
 	type EnchantLiveEvent,
 	runEnchant,
 } from '../../world/enchant/index.ts';
-import { assertHttpsUrl } from '../validation.ts';
+import { loadServerProviderEnv } from '../validation.ts';
+
+const log = createLogger('server:enchant');
 
 export interface ActiveEnchantState {
 	world: string;
@@ -89,29 +87,15 @@ export function startEnchantJob(
 		});
 	}
 
-	const { config, apiKey } = readServerEnv(repoRoot);
-	const baseUrl = config.baseUrl.replace(/\/$/, '');
-	if (!baseUrl) {
-		throw new HTTPException(400, {
-			message: 'ALICE_BASE_URL is not configured in Settings.',
-		});
-	}
-	assertHttpsUrl(baseUrl, 'ALICE_BASE_URL');
-	if (!apiKey) {
-		throw new HTTPException(400, {
-			message: 'ALICE_API_KEY is not configured in Settings.',
-		});
-	}
-
-	const enchantModel = input.model?.trim() || config.enchantModel;
+	const { config, resolveRole } = loadServerProviderEnv(repoRoot);
+	const enchantModel = input.model?.trim() || config.roles.enchant.model;
 	if (!enchantModel) {
 		throw new HTTPException(400, {
 			message:
 				'Enchant model is required (set ALICE_ENCHANT_MODEL in Settings or Enchant form).',
 		});
 	}
-
-	const thinking = input.thinking ?? config.thinking;
+	const enchant = resolveRole('enchant', enchantModel, input.thinking);
 	const force = Boolean(input.force);
 	const { worldPath, worldName } = resolveWorldLocation(
 		input.world,
@@ -121,11 +105,7 @@ export function startEnchantJob(
 
 	const enchantConfig: EnchantConfig = {
 		mode: 'enchant',
-		baseUrl,
-		endpoint: new URL(`${baseUrl}/responses`),
-		key: apiKey,
-		enchantModel,
-		thinking,
+		enchant,
 		worldPath: resolve(repoRoot, worldPath),
 		outPath: resolve(repoRoot, outPath),
 		force,
@@ -146,7 +126,7 @@ export function startEnchantJob(
 		state: {
 			world: worldName,
 			model: enchantModel,
-			thinking,
+			thinking: enchant.thinking,
 			force,
 			status: 'running',
 			startedAt: new Date().toISOString(),

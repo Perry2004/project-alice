@@ -4,6 +4,7 @@ import { createWorldDns } from '../gateway/dns.ts';
 import { gateway } from '../gateway/index.ts';
 import { proxy } from '../gateway/inference.ts';
 import { createWorldTls } from '../gateway/tls.ts';
+import { collectRoleApiKeys } from '../llm/provider.ts';
 import { createWorld, type WorldActivityEvent } from '../world/index.ts';
 import {
 	LIVE_TIME_JUMP_MIN_LEAD_MS,
@@ -64,7 +65,14 @@ export async function bootWorldSession(options: {
 	const worldTls = await createWorldTls(() => clock.currentMs());
 	const worldDns = createWorldDns(scene, config.inferenceUrl, worldTls);
 	const inferenceHandler = proxy({
-		...config,
+		agent: config.agent,
+		modelAlias: config.modelAlias,
+		inferenceUrl: config.inferenceUrl,
+		extraSecrets: collectRoleApiKeys({
+			agent: config.agent,
+			world: config.world,
+			decision: config.decision,
+		}),
 		now: () => scene.now(),
 		modelCreated: eras.pkgUpdateSeconds,
 	});

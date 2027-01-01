@@ -6,6 +6,7 @@ import {
 	type ToolSet,
 	tool,
 } from 'ai';
+import type { LlmProviderOptions } from '../../../llm/provider.ts';
 import type { EnchantSessionStore } from '../checkpoint.ts';
 import type { createStepHooks } from '../compaction.ts';
 import {
@@ -27,9 +28,7 @@ import { buildDraftSnapshot } from '../validate.ts';
 
 export function createBuilderRunner(deps: {
 	model: LanguageModel;
-	providerOptions:
-		| Record<string, never>
-		| Record<string, Record<string, unknown>>;
+	providerOptions: LlmProviderOptions;
 	tools: ToolSet;
 	stepHooks: ReturnType<typeof createStepHooks>;
 	draft: DraftState;

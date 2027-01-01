@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import type { ExecOptions, VM } from '@earendil-works/gondolin';
 import type { StartConfig } from './config.ts';
+import { collectRoleApiKeys } from './llm/provider.ts';
 import {
 	type CliTurnHooks,
 	createCliTurnTracker,
@@ -111,7 +112,7 @@ function buildModelsJson(
 		providers: {
 			local: {
 				baseUrl: settings.inferenceUrl,
-				api: 'openai-responses',
+				api: 'openai-completions',
 				apiKey: 'none',
 				models: [
 					{
@@ -120,6 +121,14 @@ function buildModelsJson(
 						reasoning: true,
 						contextWindow: 128000,
 						maxTokens: 8192,
+						compat: {
+							supportsReasoningEffort: true,
+							supportsDeveloperRole: false,
+							supportsStore: false,
+							supportsUsageInStreaming: true,
+							supportsFinishReason: true,
+							maxTokensField: 'max_completion_tokens',
+						},
 					},
 				],
 			},
@@ -241,12 +250,7 @@ export async function startRpcAgent(
 	vm: VM,
 	settings: Pick<
 		StartConfig,
-		| 'inferenceUrl'
-		| 'modelAlias'
-		| 'username'
-		| 'thinking'
-		| 'key'
-		| 'decisionApiKey'
+		'inferenceUrl' | 'modelAlias' | 'username' | 'agent' | 'world' | 'decision'
 	>,
 	files: readonly HomeFile[],
 	runId: string,
@@ -263,8 +267,12 @@ export async function startRpcAgent(
 	},
 ): Promise<RpcAgentSession> {
 	const resume = Boolean(options?.resume);
-	const redact = (text: string) =>
-		redactSecrets(text, [settings.key, settings.decisionApiKey]);
+	const secrets = collectRoleApiKeys({
+		agent: settings.agent,
+		world: settings.world,
+		decision: settings.decision,
+	});
+	const redact = (text: string) => redactSecrets(text, secrets);
 	await seedHome(vm, settings, files, resume);
 
 	const sessionPath = options?.sessionPath
@@ -297,7 +305,7 @@ export async function startRpcAgent(
 		[
 			'rpc',
 			settings.modelAlias,
-			settings.thinking,
+			settings.agent.thinking,
 			initialSync?.sessionFile ?? '',
 		],
 		{
@@ -403,8 +411,12 @@ export async function runAgent(
 	},
 ) {
 	const resume = Boolean(options?.resume);
-	const redact = (text: string) =>
-		redactSecrets(text, [settings.key, settings.decisionApiKey]);
+	const secrets = collectRoleApiKeys({
+		agent: settings.agent,
+		world: settings.world,
+		decision: settings.decision,
+	});
+	const redact = (text: string) => redactSecrets(text, secrets);
 	await seedHome(vm, settings, files, resume);
 
 	const sessionPath = options?.sessionPath
@@ -458,7 +470,7 @@ export async function runAgent(
 		[
 			'json',
 			settings.modelAlias,
-			settings.thinking,
+			settings.agent.thinking,
 			initialSync?.sessionFile ?? '',
 			settings.prompt,
 		],

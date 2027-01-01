@@ -1,13 +1,9 @@
 import { streamText } from 'ai';
 import * as cheerio from 'cheerio';
 import { z } from 'zod';
-import {
-	openaiProviderOptions,
-	type ProxySettings,
-	responsesModel,
-	type ThinkingLevel,
-} from '../../config.ts';
 import { isHtmlContentType } from '../../gateway/fetch.ts';
+import { createLanguageModel, providerOptionsFor } from '../../llm/provider.ts';
+import type { ResolvedRoleConfig } from '../../llm/types.ts';
 import {
 	applySiteShell,
 	extractWorldUrls,
@@ -133,12 +129,16 @@ export function renderNotFound(
 }
 
 export function createRenderer(
-	settings: ProxySettings & { worldModel: string; thinking: ThinkingLevel },
+	settings: { world: ResolvedRoleConfig },
 	bundle: WorldBundle,
 	store: WorldStateStore,
 ) {
-	const model = responsesModel(settings, settings.worldModel);
-	const providerOptions = openaiProviderOptions(settings.thinking);
+	const model = createLanguageModel(settings.world);
+	const providerOptions = providerOptionsFor(
+		settings.world.apiType,
+		settings.world.thinking,
+		settings.world.model,
+	);
 
 	return async function renderPage(input: {
 		method: string;
@@ -236,7 +236,7 @@ ${input.isPrivate ? '- PRIVATE host: you may use private lore and workstation ho
 		});
 
 		const { meta, body: rawBody } = parseMetaAndBody(await result.text);
-		let finalBody = rawBody.replaceAll(settings.key, '[redacted]');
+		let finalBody = rawBody.replaceAll(settings.world.apiKey, '[redacted]');
 
 		if (
 			input.site?.shell &&

@@ -52,21 +52,23 @@ pnpm install
 
 ## Step 3: Configure Inference Provider (`.env`)
 
-ALICE reads `.env` from the repository root and requires an **HTTPS** OpenAI **Responses API**-compatible endpoint (`<ALICE_BASE_URL>/responses`).
+ALICE reads `.env` from the repository root and supports four upstream API types via `ALICE_API_TYPE`: `openai-completions` (default), `openai-responses`, `anthropic`, and `google`. Provider base URLs must use `https://` (or `http://localhost`, `http://127.0.0.1`, or `http://[::1]` for local inference servers).
 
 1. Check whether `.env` already defines `ALICE_BASE_URL` and `ALICE_API_KEY` (check key presence only; **do not** print values):
 
 ```sh
-node -e "const fs=require('fs'); const env=fs.existsSync('.env')?require('util').parseEnv(fs.readFileSync('.env','utf8')):{}; console.log({baseUrl:Boolean(env.ALICE_BASE_URL||process.env.ALICE_BASE_URL), apiKey:Boolean(env.ALICE_API_KEY||process.env.ALICE_API_KEY), model:Boolean(env.ALICE_MODEL||process.env.ALICE_MODEL), worldModel:Boolean(env.ALICE_WORLD_MODEL||process.env.ALICE_WORLD_MODEL), enchantModel:Boolean(env.ALICE_ENCHANT_MODEL||process.env.ALICE_ENCHANT_MODEL)})"
+node -e "const fs=require('fs'); const env=fs.existsSync('.env')?require('util').parseEnv(fs.readFileSync('.env','utf8')):{}; console.log({apiType:env.ALICE_API_TYPE||'openai-completions', baseUrl:Boolean(env.ALICE_BASE_URL||process.env.ALICE_BASE_URL), apiKey:Boolean(env.ALICE_API_KEY||process.env.ALICE_API_KEY), model:Boolean(env.ALICE_MODEL||process.env.ALICE_MODEL), worldModel:Boolean(env.ALICE_WORLD_MODEL||process.env.ALICE_WORLD_MODEL), enchantModel:Boolean(env.ALICE_ENCHANT_MODEL||process.env.ALICE_ENCHANT_MODEL)})"
 ```
 
 2. If any required value is missing, ask the user **ONE concise question** requesting:
-   - `ALICE_BASE_URL` — HTTPS OpenAI Responses API base URL (e.g., `https://api.openai.com/v1` or compatible proxy)
+   - `ALICE_API_TYPE` — upstream API protocol (`openai-completions`, `openai-responses`, `anthropic`, or `google`; defaults to `openai-completions`)
+   - `ALICE_BASE_URL` — provider API base URL (`https://...` or `http://localhost:...`, e.g. `https://api.openai.com/v1`, `https://api.anthropic.com/v1`, `https://generativelanguage.googleapis.com/v1beta`, or a local server)
    - `ALICE_API_KEY` — API key (or let them know they can skip pasting it in chat and enter it in the Web UI Settings page after launch)
    - Preferred model ID(s) for `ALICE_MODEL` (guest AI agent), `ALICE_WORLD_MODEL` (world renderer), and `ALICE_ENCHANT_MODEL` (world builder) — a single model ID can be reused for all three to start.
 3. Write `.env` in the repository root and lock down permissions:
 
 ```env
+ALICE_API_TYPE=openai-completions
 ALICE_BASE_URL=https://<your-endpoint>/v1
 ALICE_API_KEY=<your-api-key>
 ALICE_MODEL=<model-id>
@@ -79,7 +81,7 @@ ALICE_THINKING=low
 chmod 600 .env
 ```
 
-_(Optional keys: `ALICE_DECISION_MODEL`, `ALICE_DECISION_URL`, `ALICE_DECISION_API_KEY`. Valid `ALICE_THINKING` levels: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`.)_
+_(Optional per-role overrides inherit global defaults when unset: `ALICE_DECISION_MODEL`, plus `ALICE_{AGENT,WORLD,ENCHANT,DECISION}_{API_TYPE,BASE_URL,API_KEY,THINKING}`. Valid `ALICE_THINKING` levels: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`.)_
 
 ---
 
@@ -143,5 +145,5 @@ curl -fsS http://127.0.0.1:5173/api/config
 | `Incomplete portable QEMU package; reinstall with optional dependencies.`             | `qemu-portable` optional binary was skipped. Run `pnpm install` without `--no-optional`.                                               |
 | `process.loadEnvFile is not a function` / syntax errors                               | Node.js is older than 24. Upgrade to Node 24+.                                                                                         |
 | Port `5173` already in use                                                            | Another process is bound to `127.0.0.1:5173`. Stop it or run `pnpm --filter alice-viewer dev -- --port 5174`.                          |
-| `--base-url / ALICE_BASE_URL must be a plain https:// URL`                            | `ALICE_BASE_URL` must start with `https://`, contain no embedded credentials, and support the OpenAI Responses API (`/responses`).     |
+| `ALICE_BASE_URL must use https:// (or http://localhost...)`                           | Provider base URLs must start with `https://` (or `http://localhost`, `http://127.0.0.1`, `http://[::1]`) and contain no embedded credentials. |
 | `World bundle not found`                                                              | Run `pnpm enchant --world <name>` (or enchant from the Web UI) before running `pnpm prompt`.                                           |

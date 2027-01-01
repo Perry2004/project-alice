@@ -1,11 +1,8 @@
 import { Output, streamText } from 'ai';
 import { z } from 'zod';
-import {
-	openaiProviderOptions,
-	type ProxySettings,
-	responsesModel,
-} from '../../config.ts';
 import type { FetchedResource } from '../../gateway/fetch.ts';
+import { createLanguageModel, providerOptionsFor } from '../../llm/provider.ts';
+import type { ResolvedRoleConfig } from '../../llm/types.ts';
 import {
 	type DecisionAction,
 	DecisionActionSchema,
@@ -155,21 +152,27 @@ function buildActionChoices(input: DecisionInput) {
 	];
 }
 
+function isDecisionsApiEndpoint(baseUrl: string): boolean {
+	try {
+		return new URL(baseUrl).pathname.replace(/\/+$/, '').endsWith('/decisions');
+	} catch {
+		return false;
+	}
+}
+
 export function createDecisionRouter(
-	settings: ProxySettings & {
-		decisionModel: string;
-		decisionUrl?: string;
-		decisionApiKey?: string;
-	},
+	settings: { decision: ResolvedRoleConfig },
 	bundle: WorldBundle,
 	store: WorldStateStore,
 ) {
-	const decisionUrl = settings.decisionUrl;
-	const decisionKey = settings.decisionApiKey ?? settings.key;
-	const responsesFallback = decisionUrl
-		? undefined
-		: responsesModel(settings, settings.decisionModel);
-	const providerOptions = openaiProviderOptions('off');
+	const { decision } = settings;
+	const useDecisionsApi = isDecisionsApiEndpoint(decision.baseUrl);
+	const model = useDecisionsApi ? undefined : createLanguageModel(decision);
+	const providerOptions = providerOptionsFor(
+		decision.apiType,
+		decision.thinking,
+		decision.model,
+	);
 
 	return async function decideRequest(
 		input: DecisionInput,
@@ -247,11 +250,11 @@ export function createDecisionRouter(
 			2,
 		);
 
-		if (decisionUrl) {
+		if (useDecisionsApi) {
 			return decideViaDecisionsApi(
-				decisionUrl,
-				decisionKey,
-				settings.decisionModel,
+				decision.baseUrl,
+				decision.apiKey,
+				decision.model,
 				input,
 				statePayload,
 				loreIndex,
@@ -278,12 +281,12 @@ Rules:
 - Select only the minimal relevantLoreIds and relevantPageUrls actually needed (0–6 items typical; return [] when none are needed).
 - Write a concise 1–2 sentence brief describing what to render or edit (for "augment" on HTML feed/news/community pages, specify 1–3 subtle, community-toned edits while keeping ~70%+ of the real page untouched; for JSON/API responses, specify minimal schema-preserving edits; use "" if not applicable) and a short reason.`;
 
-		if (!responsesFallback) {
-			throw Error('Decision router fallback model is not initialized.');
+		if (!model) {
+			throw Error('Decision router model is not initialized.');
 		}
 		const result = streamText({
-			model: responsesFallback,
-			system,
+			model,
+			instructions: system,
 			prompt: statePayload,
 			output: Output.object({ schema: DecisionOutputSchema }),
 			abortSignal: AbortSignal.timeout(60_000),

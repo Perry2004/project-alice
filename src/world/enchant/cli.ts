@@ -1,5 +1,11 @@
 import type { Command, Option } from 'commander';
-import type { CliConfig, ProxySettings, ThinkingLevel } from '../../config.ts';
+import type {
+	CliConfig,
+	GlobalProviderDefaults,
+	LlmRole,
+	ResolvedRoleConfig,
+	ThinkingLevel,
+} from '../../config.ts';
 import { defaultBundlePath, resolveWorldLocation } from '../bundle.ts';
 
 export function registerEnchantCommand(
@@ -11,9 +17,26 @@ export function registerEnchantCommand(
 			envName: string,
 			defaultValue?: string,
 		) => Option;
+		apiTypeOption: () => Option;
 		baseUrlOption: () => Option;
 		thinkingOption: () => Option;
-		readProxySettings: (rawBaseUrl: string | undefined) => ProxySettings;
+		readGlobalProvider: (opts: {
+			apiType?: string;
+			baseUrl?: string;
+			thinking?: string;
+		}) => GlobalProviderDefaults;
+		resolveRoleProvider: (
+			role: LlmRole,
+			globalDefaults: GlobalProviderDefaults,
+			overrides: {
+				model: string;
+				apiType?: string;
+				baseUrl?: string;
+				thinking?: string;
+				cliThinkingOverride?: ThinkingLevel;
+				roleThinkingExplicit?: boolean;
+			},
+		) => ResolvedRoleConfig;
 		requireModel: (value: string | undefined, label: string) => string;
 	},
 	onParsed: (config: CliConfig) => void,
@@ -29,7 +52,9 @@ export function registerEnchantCommand(
 			),
 		)
 		.option('--out <path>', 'Output bundle path')
+		.addOption(helpers.apiTypeOption())
 		.addOption(helpers.baseUrlOption())
+		.addOption(helpers.thinkingOption())
 		.addOption(
 			helpers.envOption(
 				'--enchant-model <id>',
@@ -37,31 +62,70 @@ export function registerEnchantCommand(
 				'ALICE_ENCHANT_MODEL',
 			),
 		)
-		.addOption(helpers.thinkingOption())
+		.addOption(
+			helpers.envOption(
+				'--enchant-api-type <type>',
+				'Enchant role API type override',
+				'ALICE_ENCHANT_API_TYPE',
+			),
+		)
+		.addOption(
+			helpers.envOption(
+				'--enchant-base-url <url>',
+				'Enchant role base URL override',
+				'ALICE_ENCHANT_BASE_URL',
+			),
+		)
+		.addOption(
+			helpers.envOption(
+				'--enchant-thinking <level>',
+				'Enchant role thinking override',
+				'ALICE_ENCHANT_THINKING',
+			),
+		)
 		.option(
 			'-f, --force',
 			'Ignore any saved checkpoint and enchant from scratch',
 			false,
 		)
 		.action(
-			(opts: {
-				world?: string;
-				out?: string;
-				baseUrl?: string;
-				enchantModel?: string;
-				thinking: ThinkingLevel;
-				force: boolean;
-			}) => {
-				const proxy = helpers.readProxySettings(opts.baseUrl);
+			(
+				opts: {
+					world?: string;
+					out?: string;
+					apiType?: string;
+					baseUrl?: string;
+					thinking?: string;
+					enchantModel?: string;
+					enchantApiType?: string;
+					enchantBaseUrl?: string;
+					enchantThinking?: string;
+					force: boolean;
+				},
+				cmd: Command,
+			) => {
+				const globalDefaults = helpers.readGlobalProvider(opts);
+				const enchantModel = helpers.requireModel(
+					opts.enchantModel,
+					'--enchant-model / ALICE_ENCHANT_MODEL',
+				);
+				const cliThinkingOverride =
+					cmd.getOptionValueSource('thinking') === 'cli'
+						? globalDefaults.thinking
+						: undefined;
+				const enchant = helpers.resolveRoleProvider('enchant', globalDefaults, {
+					model: enchantModel,
+					apiType: opts.enchantApiType,
+					baseUrl: opts.enchantBaseUrl,
+					thinking: opts.enchantThinking,
+					cliThinkingOverride,
+					roleThinkingExplicit:
+						cmd.getOptionValueSource('enchantThinking') === 'cli',
+				});
 				const { worldPath, worldName } = resolveWorldLocation(opts.world);
 				onParsed({
-					...proxy,
 					mode: 'enchant',
-					enchantModel: helpers.requireModel(
-						opts.enchantModel,
-						'--enchant-model / ALICE_ENCHANT_MODEL',
-					),
-					thinking: opts.thinking,
+					enchant,
 					worldPath,
 					outPath: opts.out ?? defaultBundlePath(worldName),
 					force: opts.force,

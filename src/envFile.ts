@@ -1,43 +1,66 @@
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseEnv } from 'node:util';
-import { THINKING_LEVELS, type ThinkingLevel } from './config.ts';
+import {
+	API_TYPES,
+	type ApiType,
+	type AppConfigUpdate,
+	DEFAULT_API_TYPE,
+	DEFAULT_THINKING,
+	LLM_ROLES,
+	type LlmRole,
+	type PublicAppConfig,
+	type PublicRoleConfig,
+	type RoleConfigUpdate,
+	THINKING_LEVELS,
+	type ThinkingLevel,
+} from './llm/types.ts';
 import { registerLogSecret } from './logger.ts';
 
-export interface PublicAppConfig {
-	baseUrl: string;
+export type {
+	AppConfigUpdate,
+	PublicAppConfig,
+	PublicRoleConfig,
+	RoleConfigUpdate,
+};
+
+export interface RoleEnvKeys {
 	model: string;
-	worldModel: string;
-	enchantModel: string;
-	decisionModel: string;
-	decisionUrl: string;
-	thinking: ThinkingLevel;
-	hasApiKey: boolean;
-	hasDecisionApiKey: boolean;
+	apiType: string;
+	baseUrl: string;
+	apiKey: string;
+	thinking: string;
 }
 
-export interface AppConfigUpdate {
-	baseUrl?: string;
-	model?: string;
-	worldModel?: string;
-	enchantModel?: string;
-	decisionModel?: string;
-	decisionUrl?: string;
-	thinking?: ThinkingLevel;
-	apiKey?: string;
-	decisionApiKey?: string;
-}
-
-const ENV_KEY_MAP: Record<keyof AppConfigUpdate, string> = {
-	baseUrl: 'ALICE_BASE_URL',
-	model: 'ALICE_MODEL',
-	worldModel: 'ALICE_WORLD_MODEL',
-	enchantModel: 'ALICE_ENCHANT_MODEL',
-	decisionModel: 'ALICE_DECISION_MODEL',
-	decisionUrl: 'ALICE_DECISION_URL',
-	thinking: 'ALICE_THINKING',
-	apiKey: 'ALICE_API_KEY',
-	decisionApiKey: 'ALICE_DECISION_API_KEY',
+export const ROLE_ENV_KEYS: Record<LlmRole, RoleEnvKeys> = {
+	agent: {
+		model: 'ALICE_MODEL',
+		apiType: 'ALICE_AGENT_API_TYPE',
+		baseUrl: 'ALICE_AGENT_BASE_URL',
+		apiKey: 'ALICE_AGENT_API_KEY',
+		thinking: 'ALICE_AGENT_THINKING',
+	},
+	world: {
+		model: 'ALICE_WORLD_MODEL',
+		apiType: 'ALICE_WORLD_API_TYPE',
+		baseUrl: 'ALICE_WORLD_BASE_URL',
+		apiKey: 'ALICE_WORLD_API_KEY',
+		thinking: 'ALICE_WORLD_THINKING',
+	},
+	enchant: {
+		model: 'ALICE_ENCHANT_MODEL',
+		apiType: 'ALICE_ENCHANT_API_TYPE',
+		baseUrl: 'ALICE_ENCHANT_BASE_URL',
+		apiKey: 'ALICE_ENCHANT_API_KEY',
+		thinking: 'ALICE_ENCHANT_THINKING',
+	},
+	decision: {
+		model: 'ALICE_DECISION_MODEL',
+		apiType: 'ALICE_DECISION_API_TYPE',
+		baseUrl: 'ALICE_DECISION_BASE_URL',
+		apiKey: 'ALICE_DECISION_API_KEY',
+		thinking: 'ALICE_DECISION_THINKING',
+	},
 };
 
 function readEnvMap(envPath: string): Record<string, string | undefined> {
@@ -47,10 +70,39 @@ function readEnvMap(envPath: string): Record<string, string | undefined> {
 	return { ...process.env, ...fileValues };
 }
 
-function normalizeThinking(raw: string | undefined): ThinkingLevel {
-	return THINKING_LEVELS.includes(raw as ThinkingLevel)
-		? (raw as ThinkingLevel)
-		: 'low';
+function parseOptionalApiType(raw: string | undefined): ApiType | undefined {
+	const trimmed = raw?.trim();
+	if (!trimmed) return undefined;
+	return (API_TYPES as readonly string[]).includes(trimmed)
+		? (trimmed as ApiType)
+		: undefined;
+}
+
+function parseOptionalThinking(
+	raw: string | undefined,
+): ThinkingLevel | undefined {
+	const trimmed = raw?.trim();
+	if (!trimmed) return undefined;
+	return (THINKING_LEVELS as readonly string[]).includes(trimmed)
+		? (trimmed as ThinkingLevel)
+		: undefined;
+}
+
+function readPublicRoleConfig(
+	env: Record<string, string | undefined>,
+	role: LlmRole,
+): PublicRoleConfig {
+	const keys = ROLE_ENV_KEYS[role];
+	const str = (key: string) => env[key]?.trim() ?? '';
+	const apiType = parseOptionalApiType(str(keys.apiType));
+	const thinking = parseOptionalThinking(str(keys.thinking));
+	return {
+		model: str(keys.model),
+		...(apiType ? { apiType } : {}),
+		baseUrl: str(keys.baseUrl),
+		hasApiKey: Boolean(str(keys.apiKey)),
+		...(thinking ? { thinking } : {}),
+	};
 }
 
 function toPublicConfig(
@@ -58,15 +110,16 @@ function toPublicConfig(
 ): PublicAppConfig {
 	const str = (key: string) => env[key]?.trim() ?? '';
 	return {
+		apiType: parseOptionalApiType(str('ALICE_API_TYPE')) ?? DEFAULT_API_TYPE,
 		baseUrl: str('ALICE_BASE_URL'),
-		model: str('ALICE_MODEL'),
-		worldModel: str('ALICE_WORLD_MODEL'),
-		enchantModel: str('ALICE_ENCHANT_MODEL'),
-		decisionModel: str('ALICE_DECISION_MODEL'),
-		decisionUrl: str('ALICE_DECISION_URL'),
-		thinking: normalizeThinking(str('ALICE_THINKING')),
 		hasApiKey: Boolean(str('ALICE_API_KEY')),
-		hasDecisionApiKey: Boolean(str('ALICE_DECISION_API_KEY')),
+		thinking: parseOptionalThinking(str('ALICE_THINKING')) ?? DEFAULT_THINKING,
+		roles: {
+			agent: readPublicRoleConfig(env, 'agent'),
+			world: readPublicRoleConfig(env, 'world'),
+			enchant: readPublicRoleConfig(env, 'enchant'),
+			decision: readPublicRoleConfig(env, 'decision'),
+		},
 	};
 }
 
@@ -77,24 +130,70 @@ export function readPublicAppConfig(root = process.cwd()): PublicAppConfig {
 export function readServerEnv(root = process.cwd()): {
 	config: PublicAppConfig;
 	apiKey: string;
-	decisionApiKey: string;
+	roleApiKeys: Record<LlmRole, string>;
 } {
 	const env = readEnvMap(resolve(root, '.env'));
 	const str = (key: string) => env[key]?.trim() ?? '';
 	const apiKey = str('ALICE_API_KEY');
-	const decisionApiKey = str('ALICE_DECISION_API_KEY');
+	const roleApiKeys: Record<LlmRole, string> = {
+		agent: str(ROLE_ENV_KEYS.agent.apiKey),
+		world: str(ROLE_ENV_KEYS.world.apiKey),
+		enchant: str(ROLE_ENV_KEYS.enchant.apiKey),
+		decision: str(ROLE_ENV_KEYS.decision.apiKey),
+	};
 	registerLogSecret(apiKey);
-	registerLogSecret(decisionApiKey);
+	for (const role of LLM_ROLES) {
+		registerLogSecret(roleApiKeys[role]);
+	}
 	return {
 		config: toPublicConfig(env),
 		apiKey,
-		decisionApiKey,
+		roleApiKeys,
 	};
 }
 
 function formatEnvValue(value: string): string {
 	if (/^[\w./:@+-]+$/.test(value)) return value;
 	return JSON.stringify(value);
+}
+
+function queueSecretUpdate(
+	pending: Map<string, string>,
+	envKey: string,
+	apiKey: string | undefined,
+	clearApiKey: boolean | undefined,
+): void {
+	if (clearApiKey) {
+		pending.set(envKey, '');
+		return;
+	}
+	const trimmed = apiKey?.trim();
+	if (trimmed) {
+		pending.set(envKey, trimmed);
+		registerLogSecret(trimmed);
+	}
+}
+
+function queueRoleUpdates(
+	pending: Map<string, string>,
+	role: LlmRole,
+	update: RoleConfigUpdate | undefined,
+): void {
+	if (!update) return;
+	const keys = ROLE_ENV_KEYS[role];
+	if (update.model !== undefined) {
+		pending.set(keys.model, update.model.trim());
+	}
+	if (update.apiType !== undefined) {
+		pending.set(keys.apiType, update.apiType.trim());
+	}
+	if (update.baseUrl !== undefined) {
+		pending.set(keys.baseUrl, update.baseUrl.trim());
+	}
+	if (update.thinking !== undefined) {
+		pending.set(keys.thinking, update.thinking.trim());
+	}
+	queueSecretUpdate(pending, keys.apiKey, update.apiKey, update.clearApiKey);
 }
 
 export function updateEnvFile(
@@ -107,20 +206,25 @@ export function updateEnvFile(
 	if (lines.length > 0 && lines.at(-1) === '') lines.pop();
 
 	const pending = new Map<string, string>();
-	for (const [field, envKey] of Object.entries(ENV_KEY_MAP) as Array<
-		[keyof AppConfigUpdate, string]
-	>) {
-		const value = updates[field];
-		if (value === undefined) continue;
-		const trimmed = value.trim();
-		// Never wipe existing secrets unless explicitly changed to a non-empty value.
-		if (
-			(field === 'apiKey' || field === 'decisionApiKey') &&
-			trimmed.length === 0
-		) {
-			continue;
+	if (updates.apiType !== undefined) {
+		pending.set('ALICE_API_TYPE', updates.apiType.trim());
+	}
+	if (updates.baseUrl !== undefined) {
+		pending.set('ALICE_BASE_URL', updates.baseUrl.trim());
+	}
+	if (updates.thinking !== undefined) {
+		pending.set('ALICE_THINKING', updates.thinking.trim());
+	}
+	queueSecretUpdate(
+		pending,
+		'ALICE_API_KEY',
+		updates.apiKey,
+		updates.clearApiKey,
+	);
+	if (updates.roles) {
+		for (const role of LLM_ROLES) {
+			queueRoleUpdates(pending, role, updates.roles[role]);
 		}
-		pending.set(envKey, trimmed);
 	}
 
 	const nextLines: string[] = [];

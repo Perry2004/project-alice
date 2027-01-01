@@ -9,7 +9,7 @@ import {
 	type StartConfig,
 	type ThinkingLevel,
 } from '../../config.ts';
-import { readServerEnv } from '../../envFile.ts';
+import { collectRoleApiKeys } from '../../llm/provider.ts';
 import {
 	acquireRunLock,
 	ensureRunDir,
@@ -37,7 +37,7 @@ import {
 	resolveWorldLocation,
 } from '../../world/bundle.ts';
 import type { WorldBundle } from '../../world/schema.ts';
-import { assertHttpsUrl } from '../validation.ts';
+import { loadServerProviderEnv } from '../validation.ts';
 
 export interface StartRunInput {
 	world: string;
@@ -80,35 +80,26 @@ function requireConfigured(value: string, message: string): string {
 	return value;
 }
 
-function loadServerProxyConfig(repoRoot: string) {
-	const { config, apiKey, decisionApiKey } = readServerEnv(repoRoot);
-	const baseUrl = requireConfigured(
-		config.baseUrl.replace(/\/$/, ''),
-		'ALICE_BASE_URL is not configured in Settings.',
-	);
-	assertHttpsUrl(baseUrl, 'ALICE_BASE_URL');
-	assertHttpsUrl(config.decisionUrl, 'ALICE_DECISION_URL');
-	requireConfigured(apiKey, 'ALICE_API_KEY is not configured in Settings.');
-	return { config, baseUrl, apiKey, decisionApiKey };
-}
-
 export function prepareFreshRun(
 	input: StartRunInput,
 	repoRoot: string,
 ): PreparedRunLaunch {
-	const { config, baseUrl, apiKey, decisionApiKey } =
-		loadServerProxyConfig(repoRoot);
-	const model = requireConfigured(
-		input.model?.trim() || config.model,
+	const { config, resolveRole } = loadServerProviderEnv(repoRoot);
+	const agentModel = requireConfigured(
+		input.model?.trim() || config.roles.agent.model,
 		'Agent model is required (set ALICE_MODEL in Settings or Run form).',
 	);
 	const worldModel = requireConfigured(
-		input.worldModel?.trim() || config.worldModel,
+		input.worldModel?.trim() || config.roles.world.model,
 		'World model is required (set ALICE_WORLD_MODEL in Settings or Run form).',
 	);
 	const decisionModel =
-		input.decisionModel?.trim() || config.decisionModel || model;
-	const thinking = input.thinking ?? config.thinking;
+		input.decisionModel?.trim() || config.roles.decision.model || agentModel;
+
+	const agent = resolveRole('agent', agentModel, input.thinking);
+	const world = resolveRole('world', worldModel, input.thinking);
+	const decision = resolveRole('decision', decisionModel, input.thinking);
+	const secrets = collectRoleApiKeys({ agent, world, decision });
 
 	const { worldPath, worldName } = resolveWorldLocation(
 		input.world,
@@ -119,7 +110,7 @@ export function prepareFreshRun(
 
 	const initialPrompt = input.prompt?.trim() || undefined;
 	const safePrompt = initialPrompt
-		? redactSecrets(initialPrompt, [apiKey, decisionApiKey])
+		? redactSecrets(initialPrompt, secrets)
 		: undefined;
 	const runId = `${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}`;
 	const runsDir = resolve(repoRoot, '.alice/runs');
@@ -143,10 +134,10 @@ export function prepareFreshRun(
 				worldPath,
 				bundlePath,
 				prompt: safePrompt,
-				model,
-				worldModel,
-				decisionModel,
-				thinking,
+				model: agent.model,
+				worldModel: world.model,
+				decisionModel: decision.model,
+				thinking: agent.thinking,
 				vm,
 				lastWorldClockMs: Date.parse(bundle.now),
 			}),
@@ -155,16 +146,10 @@ export function prepareFreshRun(
 
 		const startConfig: StartConfig = {
 			mode: 'prompt',
-			baseUrl,
-			endpoint: new URL(`${baseUrl}/responses`),
-			key: apiKey,
-			model,
+			agent,
+			world,
+			decision,
 			...vm,
-			worldModel,
-			decisionModel,
-			decisionUrl: config.decisionUrl || undefined,
-			decisionApiKey: decisionApiKey || undefined,
-			thinking,
 			bundlePath,
 			worldPath,
 			prompt: initialPrompt ?? '',
@@ -222,17 +207,33 @@ export function prepareResumeRun(
 	}
 
 	try {
-		const { config, baseUrl, apiKey, decisionApiKey } =
-			loadServerProxyConfig(repoRoot);
-		const model = input.model?.trim() || meta.model || config.model;
+		const { config, resolveRole } = loadServerProviderEnv(repoRoot);
+		const agentModel =
+			input.model?.trim() || meta.model || config.roles.agent.model;
 		const worldModel =
-			input.worldModel?.trim() || meta.worldModel || config.worldModel;
+			input.worldModel?.trim() || meta.worldModel || config.roles.world.model;
 		const decisionModel =
 			input.decisionModel?.trim() ||
 			meta.decisionModel ||
-			config.decisionModel ||
-			model;
-		const thinking = input.thinking ?? meta.thinking ?? config.thinking;
+			config.roles.decision.model ||
+			agentModel;
+		const agent = resolveRole(
+			'agent',
+			agentModel,
+			input.thinking ?? meta.thinking,
+		);
+		const world = resolveRole(
+			'world',
+			worldModel,
+			input.thinking,
+			meta.thinking,
+		);
+		const decision = resolveRole(
+			'decision',
+			decisionModel,
+			input.thinking,
+			meta.thinking,
+		);
 		const worldSource: WorldSourceChoice = input.worldSource ?? 'snapshot';
 
 		let bundle: WorldBundle;
@@ -271,10 +272,10 @@ export function prepareResumeRun(
 			runId,
 			{
 				status: 'running',
-				model,
-				worldModel,
-				decisionModel,
-				thinking,
+				model: agent.model,
+				worldModel: world.model,
+				decisionModel: decision.model,
+				thinking: agent.thinking,
 				worldSource,
 				bundlePath,
 				...(worldPath ? { worldPath } : {}),
@@ -287,16 +288,10 @@ export function prepareResumeRun(
 
 		const startConfig: StartConfig = {
 			mode: 'prompt',
-			baseUrl,
-			endpoint: new URL(`${baseUrl}/responses`),
-			key: apiKey,
-			model,
+			agent,
+			world,
+			decision,
 			...meta.vm,
-			worldModel,
-			decisionModel,
-			decisionUrl: config.decisionUrl || undefined,
-			decisionApiKey: decisionApiKey || undefined,
-			thinking,
 			bundlePath,
 			worldPath,
 			prompt: initialPrompt ?? '',

@@ -6,6 +6,9 @@ const MAX_SCRUB_DEPTH = 8;
 
 const SECRET_ENV_KEYS = [
 	'ALICE_API_KEY',
+	'ALICE_AGENT_API_KEY',
+	'ALICE_WORLD_API_KEY',
+	'ALICE_ENCHANT_API_KEY',
 	'ALICE_DECISION_API_KEY',
 	'OPENAI_API_KEY',
 	'ANTHROPIC_API_KEY',
@@ -14,13 +17,15 @@ const SECRET_ENV_KEYS = [
 ];
 
 const SENSITIVE_KEY_RE =
-	/^(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|api[_-]?key|decision[_-]?api[_-]?key|world[_-]?api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|passwd|secret)$/i;
+	/^(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|api[_-]?key|agent[_-]?api[_-]?key|world[_-]?api[_-]?key|enchant[_-]?api[_-]?key|decision[_-]?api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|passwd|secret)$/i;
 
 const REDACT_PATHS = [
 	'apiKey',
 	'api_key',
-	'decisionApiKey',
+	'agentApiKey',
 	'worldApiKey',
+	'enchantApiKey',
+	'decisionApiKey',
 	'authorization',
 	'proxy-authorization',
 	'cookie',
@@ -33,8 +38,10 @@ const REDACT_PATHS = [
 	'secret',
 	'*.apiKey',
 	'*.api_key',
-	'*.decisionApiKey',
+	'*.agentApiKey',
 	'*.worldApiKey',
+	'*.enchantApiKey',
+	'*.decisionApiKey',
 	'*.authorization',
 	'*.cookie',
 	'*.set-cookie',

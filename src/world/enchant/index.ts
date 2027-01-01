@@ -1,9 +1,6 @@
 import { existsSync } from 'node:fs';
-import {
-	type EnchantConfig,
-	openaiProviderOptions,
-	responsesModel,
-} from '../../config.ts';
+import type { EnchantConfig } from '../../config.ts';
+import { createLanguageModel, providerOptionsFor } from '../../llm/provider.ts';
 import { loadWorldSource, saveBundle } from '../bundle.ts';
 import {
 	type WorldBundle,
@@ -160,7 +157,7 @@ function finalizeEnchantBundle(deps: {
 		version: 2,
 		sourceHash,
 		builtAt: new Date().toISOString(),
-		builderModel: settings.enchantModel,
+		builderModel: settings.enchant.model,
 		title: source.title,
 		now: source.now,
 		premise: source.premise,
@@ -232,9 +229,14 @@ async function runEnchantLocked(
 		pages: [],
 	};
 
-	const model = responsesModel(settings, settings.enchantModel);
-	const providerOptions = openaiProviderOptions(settings.thinking);
-	const redact = (text: string) => text.replaceAll(settings.key, '[redacted]');
+	const model = createLanguageModel(settings.enchant);
+	const providerOptions = providerOptionsFor(
+		settings.enchant.apiType,
+		settings.enchant.thinking,
+		settings.enchant.model,
+	);
+	const redact = (text: string) =>
+		text.replaceAll(settings.enchant.apiKey, '[redacted]');
 	const emit = (event: EnchantLiveEvent) => options?.onEvent?.(event);
 	const printer = createEnchantPrinter(redact, emit, options?.quiet);
 	const session = createEnchantSessionStore(settings.outPath, redact, emit);
@@ -269,7 +271,7 @@ async function runEnchantLocked(
 	};
 
 	printer.intro(
-		`ALICE Enchant · ${settings.enchantModel} (${settings.thinking})`,
+		`ALICE Enchant · ${settings.enchant.model} (${settings.enchant.thinking})`,
 	);
 	printer.status(`Source: ${settings.worldPath}`);
 	printer.status(`Trace:  ${session.tracePath}`);
@@ -294,8 +296,8 @@ async function runEnchantLocked(
 		session.writeTrace({
 			type: 'resume',
 			stage: state.stage,
-			model: settings.enchantModel,
-			thinking: settings.thinking,
+			model: settings.enchant.model,
+			thinking: settings.enchant.thinking,
 			counts: {
 				sites: draft.sites.length,
 				lore: draft.lore.length,
@@ -310,8 +312,8 @@ async function runEnchantLocked(
 			worldPath: settings.worldPath,
 			outPath: settings.outPath,
 			sourceHash,
-			model: settings.enchantModel,
-			thinking: settings.thinking,
+			model: settings.enchant.model,
+			thinking: settings.enchant.thinking,
 			title: source.title ?? null,
 			now: source.now,
 			systemPrompt: BUILDER_SYSTEM_PROMPT,
@@ -321,6 +323,7 @@ async function runEnchantLocked(
 
 	const stepHooks = createStepHooks({
 		model,
+		providerOptions,
 		draft,
 		printer,
 		session,

@@ -279,8 +279,8 @@ export function createWorld(
 			sites: bundle.sites.length,
 			seedPages: bundle.pages.length,
 			external: bundle.routing.external,
-			decisionModel: settings.decisionModel,
-			worldModel: settings.worldModel,
+			decisionModel: settings.decision.model,
+			worldModel: settings.world.model,
 		},
 		'World initialized',
 	);

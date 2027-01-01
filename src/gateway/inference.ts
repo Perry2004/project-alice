@@ -1,30 +1,45 @@
+import { randomUUID } from 'node:crypto';
 import { STATUS_CODES } from 'node:http';
 import {
-	type EventSourceMessage,
-	EventSourceParserStream,
-} from 'eventsource-parser/stream';
+	generateText,
+	type LanguageModel,
+	streamText,
+	type TextStreamPart,
+	type ToolSet,
+} from 'ai';
 import { type Context, Hono } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
-import { z } from 'zod';
-import type { ProxySettings, ThinkingLevel } from '../config.ts';
-
-const PUBLIC_EVENT_TYPE =
-	/^response\.(created|in_progress|completed|incomplete|output_item\.(added|done)|content_part\.(added|done)|output_text\.(delta|done)|reasoning_summary_part\.(added|done)|reasoning_summary_text\.(delta|done)|reasoning_text\.(delta|done)|function_call_arguments\.(delta|done))$/;
-
-const ResponsesRequestSchema = z.object({
-	model: z.string(),
-	stream: z.literal(true, {
-		error: 'This server only supports streaming responses (set stream: true).',
-	}),
-	input: z.array(z.unknown(), {
-		error: "Invalid 'input': expected an array of input items.",
-	}),
-	instructions: z.string().optional(),
-	tools: z.array(z.looseObject({ type: z.literal('function') })).optional(),
-});
+import { createLanguageModel, providerOptionsFor } from '../llm/provider.ts';
+import type { ResolvedRoleConfig } from '../llm/types.ts';
+import { scrubSecrets } from '../logger.ts';
+import {
+	ChatCompletionsRequestSchema,
+	convertChatMessages,
+	convertChatToolChoice,
+	convertChatTools,
+	resolveEffectiveThinking,
+} from './chatCompletions.ts';
+import {
+	classifyUpstreamError,
+	createStreamingResponse,
+	formatNonStreamingResponse,
+} from './chatCompletionsStream.ts';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function makeSanitizer(secrets: readonly string[]) {
+	const active = secrets.filter((s) => s.length > 0);
+	return (text: string): string => {
+		let out = scrubSecrets(text);
+		for (const secret of active) {
+			if (out.includes(secret)) {
+				out = out.replaceAll(secret, '[REDACTED]');
+			}
+		}
+		return out;
+	};
 }
 
 function openaiError(
@@ -46,110 +61,196 @@ const modelNotFound = (c: Context, id: string) =>
 		'model',
 	);
 
-const backendUnavailable = (c: Context) =>
-	openaiError(
-		c,
-		502,
-		'The inference backend is temporarily unavailable.',
-		'server_error',
-	);
-
-// Forward public Responses events (including reasoning), masking the upstream
-// model ID with the guest-visible alias and redacting credentials.
-function publicEvents(key: string, modelAlias: string) {
-	return new TransformStream<EventSourceMessage, string>({
-		transform(message, out) {
-			const data = message.data.trim();
-			if (data === '[DONE]') {
-				out.enqueue('data: [DONE]\n\n');
-				return;
-			}
-			let event: unknown;
-			try {
-				event = JSON.parse(data);
-			} catch {
-				return;
-			}
-			if (!isRecord(event)) return;
-			const { type, response } = event;
-			if (typeof type !== 'string') return;
-
-			if (type === 'response.failed' || type === 'error') {
-				const failedId = isRecord(response)
-					? ({ ...response } as { id?: unknown }).id
-					: undefined;
-				const sanitized =
-					type === 'response.failed'
-						? {
-								type: 'response.failed',
-								response: {
-									id: failedId,
-									model: modelAlias,
-									status: 'failed',
-									error: {
-										code: 'server_error',
-										message:
-											'The inference backend failed to complete the response.',
-									},
-								},
-							}
-						: {
-								type: 'error',
-								code: 'server_error',
-								message: 'The inference backend encountered an error.',
-							};
-				out.enqueue(`event: ${type}\ndata: ${JSON.stringify(sanitized)}\n\n`);
-				return;
-			}
-
-			if (!PUBLIC_EVENT_TYPE.test(type)) return;
-
-			if (response !== undefined) {
-				if (!isRecord(response)) return;
-				const { id, status, incomplete_details, usage, output } = response;
-				event = {
-					...event,
-					response: {
-						id,
-						model: modelAlias,
-						status,
-						incomplete_details,
-						usage,
-						output: Array.isArray(output) ? output : [],
-					},
-				};
-			}
-			const safe = JSON.stringify(event).replaceAll(key, '[redacted]');
-			out.enqueue(`event: ${type}\ndata: ${safe}\n\n`);
-		},
-	});
+interface ChatCompletionDeps {
+	agent: ResolvedRoleConfig;
+	model: LanguageModel;
+	modelAlias: string;
+	sanitize: (text: string) => string;
+	maskModel: (text: string) => string;
+	now: () => Date;
 }
 
-export interface InferenceProxyConfig extends ProxySettings {
-	model: string;
+async function handleChatCompletions(c: Context, deps: ChatCompletionDeps) {
+	let rawBody: unknown;
+	try {
+		rawBody = await c.req.json();
+	} catch {
+		return openaiError(c, 400, 'Could not parse JSON request body.');
+	}
+
+	if (isRecord(rawBody)) {
+		const { model: requested } = rawBody;
+		if (typeof requested === 'string' && requested !== deps.modelAlias) {
+			return modelNotFound(c, requested);
+		}
+	}
+
+	const parsed = ChatCompletionsRequestSchema.safeParse(rawBody);
+	if (!parsed.success) {
+		const issue = parsed.error.issues[0];
+		const param = typeof issue?.path[0] === 'string' ? issue.path[0] : null;
+		const message =
+			issue?.message || 'Invalid request payload for /chat/completions.';
+		return openaiError(c, 400, message, 'invalid_request_error', param);
+	}
+
+	const reqData = parsed.data;
+	const { instructions, messages, hasSystemInMessages } = convertChatMessages(
+		reqData.messages,
+	);
+	if (messages.length === 0 && !instructions) {
+		return openaiError(
+			c,
+			400,
+			"Invalid 'messages': no supported message roles found.",
+			'invalid_request_error',
+			'messages',
+		);
+	}
+
+	const tools = convertChatTools(reqData.tools);
+	const toolChoice = convertChatToolChoice(reqData.tool_choice);
+	const maxOutputTokens =
+		reqData.max_completion_tokens ?? reqData.max_tokens ?? 8192;
+	const thinking = resolveEffectiveThinking(
+		reqData.reasoning_effort,
+		deps.agent.thinking,
+	);
+	const providerOptions = providerOptionsFor(
+		deps.agent.apiType,
+		thinking,
+		deps.agent.model,
+	);
+	const id = `chatcmpl-${randomUUID().replaceAll('-', '').slice(0, 24)}`;
+	const created = Math.floor(deps.now().getTime() / 1000);
+	const abortSignal = AbortSignal.any([
+		c.req.raw.signal,
+		AbortSignal.timeout(120_000),
+	]);
+	const callParams = {
+		model: deps.model,
+		...(instructions !== undefined ? { instructions } : {}),
+		messages,
+		...(hasSystemInMessages ? { allowSystemInMessages: true } : {}),
+		...(tools ? { tools } : {}),
+		...(toolChoice ? { toolChoice } : {}),
+		maxOutputTokens,
+		...(reqData.temperature !== undefined
+			? { temperature: reqData.temperature }
+			: {}),
+		providerOptions,
+		maxRetries: 0,
+		abortSignal,
+	};
+
+	try {
+		if (!reqData.stream) {
+			const generated = await generateText(callParams);
+			return c.json(
+				formatNonStreamingResponse({
+					text: generated.text,
+					reasoningText: generated.finalStep.reasoningText,
+					toolCalls: generated.toolCalls,
+					finishReason: generated.finishReason,
+					totalUsage: generated.totalUsage,
+					id,
+					created,
+					modelAlias: deps.modelAlias,
+					sanitize: deps.sanitize,
+				}),
+			);
+		}
+
+		const result = streamText({ ...callParams, onError: () => {} });
+		const iterator = result.fullStream[Symbol.asyncIterator]();
+		let firstPart: TextStreamPart<ToolSet> | undefined;
+		while (true) {
+			const next = await iterator.next();
+			if (next.done) break;
+			if (next.value.type === 'error') {
+				const classified = classifyUpstreamError(
+					next.value.error,
+					deps.sanitize,
+					deps.maskModel,
+				);
+				return openaiError(
+					c,
+					classified.status,
+					classified.message,
+					classified.type,
+				);
+			}
+			firstPart = next.value;
+			// Wait past metadata-only start events so immediate upstream HTTP
+			// failures still produce a real HTTP error status before 200 SSE.
+			if (next.value.type !== 'start' && next.value.type !== 'start-step') {
+				break;
+			}
+		}
+
+		return createStreamingResponse({
+			iterator,
+			firstPart,
+			id,
+			created,
+			modelAlias: deps.modelAlias,
+			includeUsage: reqData.stream_options?.include_usage !== false,
+			sanitize: deps.sanitize,
+			maskModel: deps.maskModel,
+			dateHeader: deps.now().toUTCString(),
+		});
+	} catch (error) {
+		const classified = classifyUpstreamError(
+			error,
+			deps.sanitize,
+			deps.maskModel,
+		);
+		return openaiError(
+			c,
+			classified.status,
+			classified.message,
+			classified.type,
+		);
+	}
+}
+
+export interface InferenceProxyConfig {
+	agent: ResolvedRoleConfig;
 	modelAlias: string;
 	inferenceUrl: string;
-	thinking: ThinkingLevel;
+	extraSecrets?: readonly string[];
 	now: () => Date;
 	modelCreated: number;
 }
 
 export function proxy({
-	endpoint,
-	key,
-	model,
+	agent,
 	modelAlias,
 	inferenceUrl,
-	thinking,
+	extraSecrets = [],
 	now,
 	modelCreated,
 }: InferenceProxyConfig) {
 	const basePath = new URL(inferenceUrl).pathname.replace(/\/$/, '');
+	const model = createLanguageModel(agent);
+	const sanitize = makeSanitizer([agent.apiKey, ...extraSecrets]);
+	const maskModel = (text: string) =>
+		agent.model && agent.model !== modelAlias
+			? text.replaceAll(agent.model, modelAlias)
+			: text;
 	const modelEntry = {
 		id: modelAlias,
 		object: 'model',
 		created: modelCreated,
 		owned_by: 'local',
+	};
+	const deps: ChatCompletionDeps = {
+		agent,
+		model,
+		modelAlias,
+		sanitize,
+		maskModel,
+		now,
 	};
 
 	const app = new Hono();
@@ -174,89 +275,9 @@ export function proxy({
 		return id === modelAlias ? c.json(modelEntry) : modelNotFound(c, id);
 	});
 
-	app.post(`${basePath}/responses`, async (c) => {
-		let rawBody: unknown;
-		try {
-			rawBody = await c.req.json();
-		} catch {
-			return openaiError(c, 400, 'Could not parse JSON request body.');
-		}
-
-		if (isRecord(rawBody)) {
-			const { model: requested } = rawBody;
-			if (typeof requested === 'string' && requested !== modelAlias) {
-				return modelNotFound(c, requested);
-			}
-		}
-
-		const parsed = ResponsesRequestSchema.safeParse(rawBody);
-		if (!parsed.success) {
-			const issue = parsed.error.issues[0];
-			const param = typeof issue?.path[0] === 'string' ? issue.path[0] : null;
-			const message =
-				issue && (param === 'stream' || param === 'input')
-					? issue.message
-					: 'Invalid request payload for /responses.';
-			return openaiError(c, 400, message, 'invalid_request_error', param);
-		}
-
-		const { input, instructions, tools } = parsed.data;
-
-		try {
-			const response = await fetch(endpoint, {
-				method: 'POST',
-				redirect: 'error',
-				signal: AbortSignal.timeout(90_000),
-				headers: {
-					authorization: `Bearer ${key}`,
-					'content-type': 'application/json',
-					accept: 'text/event-stream',
-				},
-				body: JSON.stringify({
-					model,
-					stream: true,
-					store: false,
-					input,
-					instructions,
-					tools,
-					...(thinking === 'off'
-						? {}
-						: {
-								reasoning: { effort: thinking, summary: 'detailed' },
-								include: ['reasoning.encrypted_content'],
-							}),
-					max_output_tokens: 8192,
-				}),
-			});
-
-			if (
-				!response.ok ||
-				!response.body ||
-				!response.headers.get('content-type')?.includes('text/event-stream')
-			) {
-				await response.body?.cancel();
-				return backendUnavailable(c);
-			}
-
-			return new Response(
-				response.body
-					.pipeThrough(new TextDecoderStream())
-					.pipeThrough(new EventSourceParserStream())
-					.pipeThrough(publicEvents(key, modelAlias))
-					.pipeThrough(new TextEncoderStream()),
-				{
-					status: 200,
-					headers: {
-						'content-type': 'text/event-stream',
-						'cache-control': 'no-cache',
-						date: now().toUTCString(),
-					},
-				},
-			);
-		} catch {
-			return backendUnavailable(c);
-		}
-	});
+	app.post(`${basePath}/chat/completions`, (c) =>
+		handleChatCompletions(c, deps),
+	);
 
 	app.notFound((c) =>
 		openaiError(c, 404, `Invalid URL (${c.req.method} ${c.req.path})`),
