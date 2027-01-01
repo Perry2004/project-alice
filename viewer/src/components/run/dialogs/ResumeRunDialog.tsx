@@ -66,12 +66,19 @@ export function ResumeRunDialog({
 		wasOpenRef.current = open;
 		if (!justOpened) return;
 
-		setModel(trace.meta?.model || trace.model || config?.model || '');
-		setWorldModel(trace.meta?.worldModel || config?.worldModel || '');
-		setDecisionModel(trace.meta?.decisionModel || config?.decisionModel || '');
+		setModel(
+			trace.meta?.model || trace.model || config?.roles.agent.model || '',
+		);
+		setWorldModel(trace.meta?.worldModel || config?.roles.world.model || '');
+		setDecisionModel(
+			trace.meta?.decisionModel || config?.roles.decision.model || '',
+		);
 		setThinking(
 			coerceThinking(
-				trace.meta?.thinking ?? trace.thinkingLevel ?? config?.thinking,
+				trace.meta?.thinking ??
+					trace.thinkingLevel ??
+					config?.roles.agent.thinking ??
+					config?.thinking,
 			),
 		);
 		setWorldSource(trace.hasBundleSnapshot === false ? 'latest' : 'snapshot');

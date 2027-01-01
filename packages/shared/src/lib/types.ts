@@ -38,6 +38,20 @@ export type {
 
 import type { EnchantTrace } from './enchantTypes.ts';
 
+export {
+	API_TYPES,
+	type ApiType,
+	type AppConfigUpdate,
+	DEFAULT_API_TYPE,
+	DEFAULT_THINKING,
+	LLM_ROLES,
+	type LlmRole,
+	type PublicAppConfig,
+	type PublicRoleConfig,
+	type RoleConfigUpdate,
+	THINKING_LEVELS,
+	type ThinkingLevel,
+} from '../../../../src/llm/types.ts';
 export type {
 	EnchantBuilderDisposition,
 	EnchantPhase,
@@ -48,41 +62,8 @@ export type {
 	EnchantToolCall,
 	EnchantTrace,
 } from './enchantTypes.ts';
-export const THINKING_LEVELS = [
-	'off',
-	'minimal',
-	'low',
-	'medium',
-	'high',
-	'xhigh',
-	'max',
-] as const;
 
-export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
-
-export interface PublicAppConfig {
-	baseUrl: string;
-	model: string;
-	worldModel: string;
-	enchantModel: string;
-	decisionModel: string;
-	decisionUrl: string;
-	thinking: ThinkingLevel;
-	hasApiKey: boolean;
-	hasDecisionApiKey: boolean;
-}
-
-export interface AppConfigUpdate {
-	baseUrl?: string;
-	model?: string;
-	worldModel?: string;
-	enchantModel?: string;
-	decisionModel?: string;
-	decisionUrl?: string;
-	thinking?: ThinkingLevel;
-	apiKey?: string;
-	decisionApiKey?: string;
-}
+import type { ThinkingLevel } from '../../../../src/llm/types.ts';
 
 export interface ActiveRunState {
 	runId: string;

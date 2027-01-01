@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import type { ProxySettings, ThinkingLevel } from '../../config.ts';
 import {
 	type FetchedResource,
 	fetchRealResource,
 } from '../../gateway/fetch.ts';
 import type { WorldRequest, WorldResponse } from '../../gateway/index.ts';
+import type { ResolvedRoleConfig } from '../../llm/types.ts';
 import {
 	extractWorldHosts,
 	extractWorldUrls,
@@ -49,12 +49,9 @@ export type WorldActivityEvent =
 	  };
 
 export interface WorldRuntime {
-	settings: ProxySettings & {
-		worldModel: string;
-		decisionModel: string;
-		decisionUrl?: string;
-		decisionApiKey?: string;
-		thinking: ThinkingLevel;
+	settings: {
+		world: ResolvedRoleConfig;
+		decision: ResolvedRoleConfig;
 		interactive?: boolean;
 	};
 	bundle: WorldBundle;

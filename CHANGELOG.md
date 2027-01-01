@@ -9,12 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added multi-API upstream provider support (`openai-completions`, `openai-responses`, `anthropic`, and `google`) across all four LLM roles (`agent`, `world`, `enchant`, and `decision`) with optional per-role overrides (`API_TYPE`, `BASE_URL`, `API_KEY`, `THINKING`).
+- Added localhost HTTP support (`http://localhost`, `http://127.0.0.1`, and `http://[::1]`) alongside `https://` for provider base URLs.
 - Added `alice-setup` and `alice-world` agent skills.
 - Added the `03-copies-of-code` example world.
 - Launched [the project website](https://alice.perryz.net/) and linked it from both READMEs.
 
 ### Changed
 
+- Replaced the gateway inference proxy endpoint with an AI SDK-backed OpenAI Chat Completions translator (`POST /v1/chat/completions`) and switched guest Pi configuration to `openai-completions` with native reasoning (`reasoning_content`) and tool-call streaming.
+- Replaced legacy `ALICE_DECISION_URL` with `ALICE_DECISION_BASE_URL` and redesigned the Settings dialog with a Default Provider card and collapsible per-role overrides.
 - Enhanced the app UI's style and layout.
 
 ## [0.1.3] - 2026-12-29

@@ -6,6 +6,7 @@ import {
 	type ToolSet,
 	tool,
 } from 'ai';
+import type { LlmProviderOptions } from '../../../llm/provider.ts';
 import type { WorldSource } from '../../schema.ts';
 import type { EnchantSessionStore } from '../checkpoint.ts';
 import type { createStepHooks } from '../compaction.ts';
@@ -28,9 +29,7 @@ import { buildMinimalManifest } from '../validate.ts';
 
 export function createReviewerRunner(deps: {
 	model: LanguageModel;
-	providerOptions:
-		| Record<string, never>
-		| Record<string, Record<string, unknown>>;
+	providerOptions: LlmProviderOptions;
 	readTools: ToolSet;
 	stepHooks: ReturnType<typeof createStepHooks>;
 	source: WorldSource;

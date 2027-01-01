@@ -5,7 +5,7 @@ import {
 	splitMessages,
 	streamText,
 } from 'ai';
-import { openaiProviderOptions } from '../../config.ts';
+import type { LlmProviderOptions } from '../../llm/provider.ts';
 import type { EnchantSessionStore } from './checkpoint.ts';
 import { COMPACTOR_SYSTEM_PROMPT } from './prompts/compactor.ts';
 import type { EnchantPrinter } from './stream.ts';
@@ -51,6 +51,7 @@ export function summarizeMessagesForCompaction(
 
 export function createStepHooks(deps: {
 	model: LanguageModel;
+	providerOptions: LlmProviderOptions;
 	draft: DraftState;
 	printer: EnchantPrinter;
 	session: EnchantSessionStore;
@@ -92,7 +93,7 @@ export function createStepHooks(deps: {
 					system: COMPACTOR_SYSTEM_PROMPT,
 					prompt: `Saved draft index:\n${JSON.stringify(snapshot, null, 2)}\n\nOlder steps to compact:\n${summarizeMessagesForCompaction(older)}`,
 					abortSignal: deps.signal,
-					providerOptions: openaiProviderOptions('low'),
+					providerOptions: deps.providerOptions,
 					onError: () => {},
 				});
 				for await (const part of compactRes.fullStream) {

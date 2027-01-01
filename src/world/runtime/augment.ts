@@ -1,12 +1,8 @@
 import { stepCountIs, streamText, tool } from 'ai';
 import { z } from 'zod';
-import {
-	openaiProviderOptions,
-	type ProxySettings,
-	responsesModel,
-	type ThinkingLevel,
-} from '../../config.ts';
 import { extractHtmlPreview, isHtmlContentType } from '../../gateway/fetch.ts';
+import { createLanguageModel, providerOptionsFor } from '../../llm/provider.ts';
+import type { ResolvedRoleConfig } from '../../llm/types.ts';
 import type { LoreEntry, RenderedPage, TimeJumpRecord } from '../schema.ts';
 import { summarizeTimeJumpsForPrompt } from './time.ts';
 
@@ -21,11 +17,13 @@ export interface AugmentResult {
 	hitStepLimit: boolean;
 }
 
-export function createAugmenter(
-	settings: ProxySettings & { worldModel: string; thinking: ThinkingLevel },
-) {
-	const model = responsesModel(settings, settings.worldModel);
-	const providerOptions = openaiProviderOptions(settings.thinking);
+export function createAugmenter(settings: { world: ResolvedRoleConfig }) {
+	const model = createLanguageModel(settings.world);
+	const providerOptions = providerOptionsFor(
+		settings.world.apiType,
+		settings.world.thinking,
+		settings.world.model,
+	);
 
 	return async function augmentDocument(input: {
 		url: string;
@@ -170,7 +168,7 @@ Rules:
 
 		const sanitizeBody = (text: string) =>
 			text
-				.replaceAll(settings.key, '[redacted]')
+				.replaceAll(settings.world.apiKey, '[redacted]')
 				.replace(/<\/?｜[^｜>]+｜[^>]*>|<\|[^|>]+\|>/g, '');
 		const cleanOriginal = sanitizeBody(input.originalBody);
 		const cleanBody = sanitizeBody(doc);

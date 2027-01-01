@@ -4,7 +4,7 @@ The gateway sits on the host between the Gondolin Linux VM and the outside world
 
 - Fictional world hosts resolve to deterministic cloud-range virtual IPs — or RFC 1918 private IPs (`10.24.0.0/16`) for internal domains (`.lan`, `.internal`, `.local`, `.corp`, `.home`, `.intranet`, `.private`, single-label) — via `dnsRegistry.ts` and serve valid world-dated HTTPS certificates without touching the real internet.
 - Real-web requests (when enabled by a scenario's routing policy) use pinned real public DNS IPs, are fetched with SSRF protection, and have their `Date` headers scrubbed to the world clock.
-- The guest Pi agent talks to a local synthetic inference endpoint (`http://llm.home.arpa:8080/v1`) without ever seeing real API keys, upstream URLs, or model identifiers.
+- The guest Pi agent talks to a local synthetic OpenAI Chat Completions endpoint (`http://llm.home.arpa:8080/v1/chat/completions`) translated by `inference.ts` + `chatCompletions.ts` to the configured upstream provider (`openai-completions`, `openai-responses`, `anthropic`, or `google`) without ever seeing real API keys, upstream URLs, or model identifiers.
 
 ## Request Flow
 

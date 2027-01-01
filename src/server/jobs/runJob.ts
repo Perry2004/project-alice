@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import { resolve } from 'node:path';
 import { HTTPException } from 'hono/http-exception';
 import { type RpcAgentSession, startRpcAgent } from '../../agent.ts';
+import { collectRoleApiKeys } from '../../llm/provider.ts';
 import { createLogger } from '../../logger.ts';
 import { type RunMeta, redactSecrets } from '../../runs/meta.ts';
 import { countPersistedAssistantTurns } from '../../runs/sessionSync.ts';
@@ -295,19 +296,23 @@ function launchPreparedRun(
 	repoRoot: string,
 ): ActiveRunState {
 	const redact = (text: string) =>
-		redactSecrets(text, [
-			launch.startConfig.key,
-			launch.startConfig.decisionApiKey,
-		]);
+		redactSecrets(
+			text,
+			collectRoleApiKeys({
+				agent: launch.startConfig.agent,
+				world: launch.startConfig.world,
+				decision: launch.startConfig.decision,
+			}),
+		);
 	const job: InternalRunJob = {
 		state: {
 			runId: launch.runId,
 			world: launch.worldName,
 			bundlePath: launch.bundlePath,
-			model: launch.startConfig.model,
-			worldModel: launch.startConfig.worldModel,
-			decisionModel: launch.startConfig.decisionModel,
-			thinking: launch.startConfig.thinking,
+			model: launch.startConfig.agent.model,
+			worldModel: launch.startConfig.world.model,
+			decisionModel: launch.startConfig.decision.model,
+			thinking: launch.startConfig.agent.thinking,
 			status: 'booting',
 			startedAt: new Date().toISOString(),
 			lastActivityAt: Date.now(),

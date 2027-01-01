@@ -71,8 +71,8 @@ pnpm install && pnpm start
 <summary>CLI 用法</summary>
 
 ```sh
-# 在 .env 或终端配置接口，编译 worlds/custom/<name>/world.yaml
-export ALICE_BASE_URL=https://<endpoint>/v1 ALICE_API_KEY=<key>
+# 在 .env 或终端配置接口（openai-completions | openai-responses | anthropic | google），编译 worlds/custom/<name>/world.yaml
+export ALICE_API_TYPE=openai-completions ALICE_BASE_URL=https://<endpoint>/v1 ALICE_API_KEY=<key>
 ALICE_ENCHANT_MODEL=<model> pnpm enchant --world <name>
 
 # 无头运行（支持 --thinking、--resume <id>、--time +2h）

@@ -37,7 +37,7 @@ type ModelFieldsProps = ThinkingProps & {
 
 export function RunModelFields(props: ModelFieldsProps) {
 	const { mode, config, thinking } = props;
-	const defaultLabel = `Default (${config?.thinking ?? 'low'})`;
+	const defaultLabel = `Default (${config?.roles.agent.thinking ?? config?.thinking ?? 'low'})`;
 	const modelInput = (
 		name: string,
 		label: string,
@@ -66,7 +66,7 @@ export function RunModelFields(props: ModelFieldsProps) {
 				'Agent Model',
 				props.model,
 				props.setModel,
-				config?.model || 'default',
+				config?.roles.agent.model || 'default',
 			)}
 			<div className="min-w-0 space-y-1.5">
 				<Label htmlFor={`${mode}-thinking`} className="text-xs">
@@ -106,14 +106,14 @@ export function RunModelFields(props: ModelFieldsProps) {
 				'World Model',
 				props.worldModel,
 				props.setWorldModel,
-				config?.worldModel || 'default',
+				config?.roles.world.model || 'default',
 			)}
 			{modelInput(
 				'decision-model',
 				'Decision Model',
 				props.decisionModel,
 				props.setDecisionModel,
-				config?.decisionModel || 'same as agent',
+				config?.roles.decision.model || 'same as agent',
 			)}
 		</div>
 	);
