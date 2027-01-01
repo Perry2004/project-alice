@@ -1,6 +1,10 @@
 import { STATUS_CODES } from 'node:http';
 import type { VMOptions } from '@earendil-works/gondolin';
 import { createLogger, sanitizeLogUrl } from '../logger.ts';
+import type { PublicSearchResponse } from '../world/runtime/search.ts';
+import type { WorldRouting } from '../world/schema.ts';
+import { GATEWAY_LAN_IP } from './dnsRegistry.ts';
+import { handleSearchGatewayRequest, SEARCH_HOST } from './search.ts';
 
 const log = createLogger('gateway');
 
@@ -95,12 +99,20 @@ export interface WorldResponse {
 export function gateway(
 	town: {
 		handle(request: WorldRequest): Promise<WorldResponse | undefined>;
+		search?(input: {
+			query: string;
+			domain?: string;
+		}): Promise<PublicSearchResponse>;
+		routing?: Pick<WorldRouting, 'search'>;
 		now(): Date;
 	},
 	inference: {
 		url: string;
 		ip: string;
 		handler: (request: Request) => Promise<Response>;
+	},
+	options?: {
+		gatewayApiKey?: string;
 	},
 ): VMOptions {
 	const inferenceUrl = new URL(inference.url);
@@ -140,6 +152,18 @@ export function gateway(
 						return new Request(url, request);
 					}
 					return;
+				}
+				const hostname = url.hostname.toLowerCase();
+				if (hostname === SEARCH_HOST) {
+					return handleSearchGatewayRequest(
+						request,
+						url,
+						town,
+						options?.gatewayApiKey,
+					);
+				}
+				if (hostname === GATEWAY_LAN_IP) {
+					throw unreachable();
 				}
 				const method = request.method.toUpperCase();
 				if (!ALLOWED_METHODS.has(method)) {

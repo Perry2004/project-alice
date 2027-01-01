@@ -65,7 +65,12 @@ export function handleCliPiEvent(
 		redact: (text: string) => string;
 		summarizeToolArgs: (
 			name: string,
-			args?: { command?: unknown; path?: unknown },
+			args?: {
+				command?: unknown;
+				path?: unknown;
+				query?: unknown;
+				domain?: unknown;
+			},
 		) => string;
 		triggerSync: () => void;
 		startTurn: () => void;

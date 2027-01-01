@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added a custom `web_search` tool for the guest Pi agent.
 - Added multi-API upstream provider support (`openai-completions`, `openai-responses`, `anthropic`, and `google`) across all four LLM roles (`agent`, `world`, `enchant`, and `decision`) with optional per-role overrides (`API_TYPE`, `BASE_URL`, `API_KEY`, `THINKING`).
 - Added localhost HTTP support (`http://localhost`, `http://127.0.0.1`, and `http://[::1]`) alongside `https://` for provider base URLs.
 - Added `alice-setup` and `alice-world` agent skills.

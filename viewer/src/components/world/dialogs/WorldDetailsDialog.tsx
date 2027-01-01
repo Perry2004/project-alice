@@ -134,6 +134,12 @@ export function WorldDetailsDialog({
 							<dd className="font-mono mt-0.5">{bundle.routing.external}</dd>
 						</div>
 						<div>
+							<dt className="text-muted-foreground">Web Search</dt>
+							<dd className="font-mono mt-0.5">
+								{bundle.routing.search !== false ? 'enabled' : 'disabled'}
+							</dd>
+						</div>
+						<div className="col-span-2">
 							<dt className="text-muted-foreground">Bundle Contents</dt>
 							<dd className="font-mono mt-0.5">
 								{bundle.sites.length} sites · {bundle.seedPages.length} pages ·{' '}

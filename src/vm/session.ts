@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import type { StartConfig } from '../config.ts';
+import { generateGatewayApiKey } from '../gateway/auth.ts';
 import { createWorldDns } from '../gateway/dns.ts';
 import { gateway } from '../gateway/index.ts';
 import { proxy } from '../gateway/inference.ts';
@@ -64,10 +65,12 @@ export async function bootWorldSession(options: {
 	const eras = guestEras(clock.seconds);
 	const worldTls = await createWorldTls(() => clock.currentMs());
 	const worldDns = createWorldDns(scene, config.inferenceUrl, worldTls);
+	const gatewayApiKey = generateGatewayApiKey();
 	const inferenceHandler = proxy({
 		agent: config.agent,
 		modelAlias: config.modelAlias,
 		inferenceUrl: config.inferenceUrl,
+		gatewayApiKey,
 		extraSecrets: collectRoleApiKeys({
 			agent: config.agent,
 			world: config.world,
@@ -80,11 +83,15 @@ export async function bootWorldSession(options: {
 	let booted: Awaited<ReturnType<typeof boot>>;
 	try {
 		booted = await boot(
-			gateway(scene, {
-				url: config.inferenceUrl,
-				ip: worldDns.inferenceIp,
-				handler: inferenceHandler,
-			}),
+			gateway(
+				scene,
+				{
+					url: config.inferenceUrl,
+					ip: worldDns.inferenceIp,
+					handler: inferenceHandler,
+				},
+				{ gatewayApiKey },
+			),
 			clock.seconds,
 			options.hvfDir ? resolve(options.hvfDir) : undefined,
 			{
@@ -206,5 +213,13 @@ export async function bootWorldSession(options: {
 		});
 	}
 
-	return { scene, vm, monitor, close, advanceTime, appliedTimeJump };
+	return {
+		scene,
+		vm,
+		monitor,
+		close,
+		advanceTime,
+		appliedTimeJump,
+		gatewayApiKey,
+	};
 }

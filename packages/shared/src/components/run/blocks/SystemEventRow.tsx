@@ -35,6 +35,7 @@ const STAGE_LABELS: Record<WorldActivityStage, string> = {
 	augmenting: 'augmenting',
 	generating: 'generating',
 	mutating: 'mutating',
+	searching: 'searching',
 };
 
 interface ParsedDecisionReason {

@@ -154,26 +154,66 @@ function scoreToolUrlMatch(urlStr: string, tool: LiveToolItem): number {
 	return 0;
 }
 
+function scoreSearchToolMatch(urlStr: string, tool: LiveToolItem): number {
+	if (tool.name !== 'web_search') return 0;
+	try {
+		const parsed = new URL(urlStr);
+		const q = parsed.searchParams.get('q')?.trim().toLowerCase() ?? '';
+		const domain =
+			parsed.searchParams.get('domain')?.trim().toLowerCase() ?? '';
+		const toolQuery =
+			typeof tool.args?.['query'] === 'string'
+				? tool.args['query'].replace(/\s+/g, ' ').trim().toLowerCase()
+				: '';
+		const toolDomain =
+			typeof tool.args?.['domain'] === 'string'
+				? tool.args['domain']
+						.trim()
+						.toLowerCase()
+						.replace(/^www\./, '')
+				: '';
+		if (q && toolQuery === q) {
+			if (!domain && !toolDomain) return 4;
+			if (domain && toolDomain === domain) return 4;
+			return 3;
+		}
+		if (q && toolQuery && (toolQuery.includes(q) || q.includes(toolQuery))) {
+			return 2;
+		}
+	} catch {
+		// ignore invalid url
+	}
+	return 1;
+}
+
 function findTriggeringToolId(
 	tools: LiveToolItem[],
 	url: string,
+	method: string,
 ): string | undefined {
+	const isSearch = method.toUpperCase() === 'SEARCH';
+	const scoreTool = (tool: LiveToolItem) =>
+		isSearch ? scoreSearchToolMatch(url, tool) : scoreToolUrlMatch(url, tool);
 	const running = tools.filter((t) => t.status === 'running');
 	if (running.length > 0) {
 		let best: { id: string; score: number } | undefined;
 		for (const tool of running) {
-			const score = scoreToolUrlMatch(url, tool);
+			const score = scoreTool(tool);
 			if (score > 0 && (!best || score > best.score)) {
 				best = { id: tool.id, score };
 			}
 		}
-		return best ? best.id : running[running.length - 1]?.id;
+		if (best) return best.id;
+		return isSearch
+			? ([...running].reverse().find((t) => t.name === 'web_search')?.id ??
+					running[running.length - 1]?.id)
+			: running[running.length - 1]?.id;
 	}
 	let bestDone: { id: string; score: number } | undefined;
 	for (let i = tools.length - 1; i >= 0; i--) {
 		const tool = tools[i];
 		if (!tool) continue;
-		const score = scoreToolUrlMatch(url, tool);
+		const score = scoreTool(tool);
 		if (score >= 2 && (!bestDone || score > bestDone.score)) {
 			bestDone = { id: tool.id, score };
 		}
@@ -187,6 +227,7 @@ const STAGE_LABELS: Record<WorldActivityStage, string> = {
 	augmenting: 'Augmenting',
 	generating: 'Generating',
 	mutating: 'Mutating',
+	searching: 'Searching',
 };
 
 export function formatPauseDetail(item: {
@@ -218,7 +259,11 @@ export function applyWorldActivityToLiveTurn(
 			existing.stage = event.stage;
 			existing.status = 'running';
 		} else {
-			const toolCallId = findTriggeringToolId(liveTurn.tools, event.url);
+			const toolCallId = findTriggeringToolId(
+				liveTurn.tools,
+				event.url,
+				event.method,
+			);
 			resolvedToolCallId = toolCallId;
 			list.push({
 				id: event.id,
@@ -247,7 +292,11 @@ export function applyWorldActivityToLiveTurn(
 		existing.reason = event.reason;
 		existing.at = event.at;
 	} else {
-		const toolCallId = findTriggeringToolId(liveTurn.tools, event.url);
+		const toolCallId = findTriggeringToolId(
+			liveTurn.tools,
+			event.url,
+			event.method,
+		);
 		resolvedToolCallId = toolCallId;
 		list.push({
 			id: event.id,

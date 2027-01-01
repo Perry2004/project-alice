@@ -14,6 +14,7 @@ import type {
 	LoreEntry,
 	MutationEvent,
 	RenderedPage,
+	SearchStub,
 	SiteBlueprint,
 	TimeJumpRecord,
 	WorldBundle,
@@ -154,11 +155,13 @@ export function createRenderer(
 		events: MutationEvent[];
 		timeJumps: TimeJumpRecord[];
 		homeFiles: HomeFile[];
+		searchStub?: SearchStub;
 	}): Promise<RenderOutput> {
 		const isMutation = input.method !== 'GET' && input.method !== 'HEAD';
 		const hasShell = Boolean(input.site?.shell);
 		const shellHints = extractShellHints(input.site?.shell);
 		const hasTimeJumps = input.timeJumps.length > 0;
+		const hasSearchStub = Boolean(input.searchStub);
 
 		const system = `You are the single-shot web renderer for a fictional Project ALICE world.
 Render the exact HTTP response for this request in the site's authentic voice and format.
@@ -181,6 +184,7 @@ Rules:
 ${hasShell ? '- This site has a shared HTML shell with {{CONTENT}}. When returning text/html, output ONLY the inner page content HTML (no <!doctype>, <html>, <head>, <body>, or duplicate <main>/nav/footer wrapper); it will be slotted into the site shell automatically. Set meta.title to ONLY the page-specific title (do not repeat the site name if site.shellTitleTemplate already appends it). For non-HTML (JSON, plain text, XML), output the raw payload.' : '- Output a complete, realistic HTTP body (HTML, JSON, plain text, XML, etc.).'}
 ${isMutation ? '- This is a stateful HTTP mutation (POST/PUT/PATCH/DELETE). Process the request realistically, include a concise eventSummary of what changed, and list affected paths on this host in evictPaths (e.g. "/", "/thread/1") so cached pages refresh.' : ''}
 ${hasTimeJumps ? '- TIME PROGRESSION: Simulation time has jumped forward across the intervals listed in timeJumps. Reflect the elapsed time naturally (updated dates, aged threads/statuses, new developments) and incorporate any off-screen developments described in each jump note organically in-world without quoting the note as meta-narration.' : ''}
+${hasSearchStub ? '- SEARCH CITATION GROUND TRUTH: This URL was cited by web_search with the title, snippet, and publishedDate in searchStub. Treat searchStub as binding ground truth (publishedDate <= currentTimeUtc) — the rendered page MUST substantiate its title, snippet, date, and claims consistently while reading like a complete, authentic page on this site.' : ''}
 - SPOILER FENCE: Entries marked secret: true are hidden author rules. NEVER state, name, or explain secret truths in-world.
 ${input.isPrivate ? '- PRIVATE host: you may use private lore and workstation home files belonging to this service.' : '- PUBLIC host: NEVER include private inbox content, private notes, or links to private hosts.'}`;
 
@@ -219,6 +223,16 @@ ${input.isPrivate ? '- PRIVATE host: you may use private lore and workstation ho
 				recentHostEvents: input.events,
 				...(hasTimeJumps
 					? { timeJumps: summarizeTimeJumpsForPrompt(input.timeJumps) }
+					: {}),
+				...(input.searchStub
+					? {
+							searchStub: {
+								title: input.searchStub.title,
+								snippet: input.searchStub.snippet,
+								publishedDate: input.searchStub.publishedDate ?? null,
+								query: input.searchStub.query,
+							},
+						}
 					: {}),
 				homeFiles: input.isPrivate ? input.homeFiles : undefined,
 			},

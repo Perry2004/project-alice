@@ -58,7 +58,7 @@ lore:
 | `premise` | Yes      | Counterfactual narrative describing the world, organizations, hosts, and guest context.                  |
 | `vm`      | Optional | Guest identity overrides: `username` (non-`root`), `hostname`, `inferenceUrl` (`http://`), `modelAlias`. |
 | `setup`   | Optional | Guest provisioning shell script (string or `{ script, allowHosts }`).                                    |
-| `routing` | Optional | Non-world host policy: `external` (`unreachable` or `decide`), `passthrough`, `augment`, `block`.        |
+| `routing` | Optional | Non-world host policy & search toggle: `external` (`unreachable` or `decide`), `search` (default `true`), `passthrough`, `augment`, `block`. |
 | `lore`    | Optional | Array of `{ id, content, private?: true, secret?: true }` entries.                                       |
 
 ### World-Building Best Practices
@@ -71,6 +71,7 @@ lore:
 - **Choose the right `routing` policy & align `now`:**
   - **Sealed world (`routing.external: unreachable`):** Zero real internet requests are made by the gateway; every reachable host is fictional. Best when `now` is far in the future or you want complete isolation from real-web contradictions.
   - **Augmented world (`routing.external: decide`, default):** The Decision Router dynamically classifies non-world hosts as `passthrough`, `augment`, `generate`, `not_found`, or `unreachable`. For future-dated or altered-history worlds under `decide`, pin key real sites (e.g. `duckduckgo.com`, `news.ycombinator.com`, `github.com`) under `routing.augment` so real pages are adapted to `world.now` rather than leaking real-world dates.
+  - **Built-in web search (`routing.search`, default `true`):** Automatically gives the guest agent a `web_search` tool backed by the world's `sites`, `pages`, public `lore`, `premise`, `now`, and `events` (with click-through consistency when the agent `curl`s cited URLs). Set `routing.search: false` for scenarios where the guest should not have a web search tool.
 - **Validate before enchanting (free, offline):**
 
   ```sh

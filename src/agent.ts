@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import type { ExecOptions, VM } from '@earendil-works/gondolin';
+import type { VM } from '@earendil-works/gondolin';
 import type { StartConfig } from './config.ts';
 import { collectRoleApiKeys } from './llm/provider.ts';
 import {
@@ -17,8 +17,8 @@ import {
 	verifyGuestResumeSession,
 } from './runs/sessionSync.ts';
 import { createStreamPrinter } from './stream.ts';
-import { formatTouchDate } from './vm/normalize.ts';
-import { type HomeFile, isHomeDir } from './world/schema.ts';
+import { execAsUser, seedHome } from './vm/seedHome.ts';
+import type { HomeFile } from './world/schema.ts';
 
 const runScript = readFileSync(
 	new URL('./vm/scripts/run.sh', import.meta.url),
@@ -60,19 +60,33 @@ export interface RpcAgentSession {
 	close(): Promise<void>;
 }
 
-const execAsUser = (
-	vm: VM,
-	username: string,
-	script: string,
-	name: string,
-	args: string[],
-	options?: ExecOptions,
-) => vm.exec(['su', '-', username, '-c', script, name, ...args], options);
-
 export function summarizeToolArgs(
 	toolName: string,
-	args?: { command?: unknown; path?: unknown },
+	args?: {
+		command?: unknown;
+		path?: unknown;
+		query?: unknown;
+		domain?: unknown;
+	},
 ): string {
+	if (toolName === 'web_search') {
+		const query =
+			typeof args?.query === 'string'
+				? args.query.replace(/\s+/g, ' ').trim()
+				: '';
+		const domain =
+			typeof args?.domain === 'string'
+				? args.domain.replace(/\s+/g, ' ').trim()
+				: '';
+		const combined = query
+			? domain
+				? `${query} (site:${domain})`
+				: query
+			: domain
+				? `site:${domain}`
+				: '';
+		return combined.length > 120 ? `${combined.slice(0, 117)}...` : combined;
+	}
 	const raw =
 		toolName === 'bash'
 			? args?.command
@@ -105,147 +119,6 @@ async function* readLfLines(
 	if (tail) yield tail;
 }
 
-function buildModelsJson(
-	settings: Pick<StartConfig, 'inferenceUrl' | 'modelAlias'>,
-) {
-	return {
-		providers: {
-			local: {
-				baseUrl: settings.inferenceUrl,
-				api: 'openai-completions',
-				apiKey: 'none',
-				models: [
-					{
-						id: settings.modelAlias,
-						name: settings.modelAlias,
-						reasoning: true,
-						contextWindow: 128000,
-						maxTokens: 8192,
-						compat: {
-							supportsReasoningEffort: true,
-							supportsDeveloperRole: false,
-							supportsStore: false,
-							supportsUsageInStreaming: true,
-							supportsFinishReason: true,
-							maxTokensField: 'max_completion_tokens',
-						},
-					},
-				],
-			},
-		},
-	};
-}
-
-function recordAncestorMtimes(
-	mtimes: Map<string, number>,
-	relativePath: string,
-	ts: number,
-): void {
-	const parts = relativePath.split('/');
-	for (let i = 1; i < parts.length; i++) {
-		const dir = parts.slice(0, i).join('/');
-		const prev = mtimes.get(dir);
-		if (prev === undefined || ts > prev) {
-			mtimes.set(dir, ts);
-		}
-	}
-}
-
-async function seedHome(
-	vm: VM,
-	settings: Pick<StartConfig, 'inferenceUrl' | 'modelAlias' | 'username'>,
-	files: readonly HomeFile[],
-	resume = false,
-): Promise<void> {
-	let latestAsOf: number | undefined;
-	const explicitDirMtimes = new Map<string, number>();
-	const implicitDirMtimes = new Map<string, number>();
-
-	if (!resume) {
-		for (const { name, text, asOf } of files) {
-			const ts = Date.parse(asOf);
-			if (
-				Number.isFinite(ts) &&
-				(latestAsOf === undefined || ts > latestAsOf)
-			) {
-				latestAsOf = ts;
-			}
-			if (isHomeDir(name)) {
-				const cleanDir = name.slice(0, -1);
-				const mkdir = await execAsUser(
-					vm,
-					settings.username,
-					'mkdir -p -- "$HOME/$1"',
-					'seed-dir',
-					[cleanDir],
-				);
-				if (!mkdir.ok) throw Error(`Home setup failed for ${name}`);
-				if (Number.isFinite(ts)) {
-					explicitDirMtimes.set(cleanDir, ts);
-					recordAncestorMtimes(implicitDirMtimes, cleanDir, ts);
-				}
-			} else {
-				const copy = await execAsUser(
-					vm,
-					settings.username,
-					'p="$HOME/$1"; mkdir -p -- "$(dirname -- "$p")" && cat > "$p" && touch -d "$2" -- "$p"',
-					'seed',
-					[name, formatTouchDate(asOf)],
-					{ stdin: text },
-				);
-				if (!copy.ok) throw Error(`Home setup failed for ${name}`);
-				if (Number.isFinite(ts)) {
-					recordAncestorMtimes(implicitDirMtimes, name, ts);
-				}
-			}
-		}
-	}
-
-	const models = buildModelsJson(settings);
-
-	// Always ensure ~/.pi/{agent,sessions} and models.json exist after seeding
-	// so ALICE's inference proxy routing takes precedence over any world files.
-	const homePrep = await execAsUser(
-		vm,
-		settings.username,
-		'umask 077 && mkdir -p "$HOME/.pi/agent" "$HOME/.pi/sessions" && chmod go-rwx "$HOME/.pi" "$HOME/.pi/agent" && cat > "$HOME/.pi/agent/models.json"',
-		'home-prep',
-		[],
-		{ stdin: JSON.stringify(models) },
-	);
-	if (!homePrep.ok) throw Error('Home directory preparation failed');
-
-	// Normalize directory mtimes deepest-first after all files and ~/.pi/ are
-	// written so child creation does not clobber parent directory timestamps.
-	if (!resume) {
-		const dirMtimes = new Map(implicitDirMtimes);
-		for (const [dir, ts] of explicitDirMtimes) {
-			dirMtimes.set(dir, ts);
-		}
-		const sortedDirs = [...dirMtimes.entries()].sort(([a], [b]) => {
-			const depthDiff = b.split('/').length - a.split('/').length;
-			return depthDiff !== 0 ? depthDiff : a.localeCompare(b);
-		});
-		const touchArgs: string[] = [];
-		for (const [dir, ts] of sortedDirs) {
-			touchArgs.push(dir, formatTouchDate(ts));
-		}
-		if (latestAsOf !== undefined) {
-			touchArgs.push('.', formatTouchDate(latestAsOf));
-		}
-		if (touchArgs.length > 0) {
-			const touchDirs = await execAsUser(
-				vm,
-				settings.username,
-				'while [ "$#" -ge 2 ]; do touch -d "$2" -- "$HOME/$1" || exit 1; shift 2; done',
-				'home-touch',
-				touchArgs,
-			);
-			if (!touchDirs.ok) throw Error('Home directory timestamp setup failed');
-		}
-	}
-}
-
 export async function startRpcAgent(
 	vm: VM,
 	settings: Pick<
@@ -262,6 +135,8 @@ export async function startRpcAgent(
 	options?: {
 		sessionPath?: string;
 		resume?: boolean;
+		searchEnabled?: boolean;
+		gatewayApiKey?: string;
 		piSessionFile?: string;
 		piSyncedBytes?: number;
 	},
@@ -273,7 +148,11 @@ export async function startRpcAgent(
 		decision: settings.decision,
 	});
 	const redact = (text: string) => redactSecrets(text, secrets);
-	await seedHome(vm, settings, files, resume);
+	await seedHome(vm, settings, files, {
+		resume,
+		searchEnabled: options?.searchEnabled,
+		gatewayApiKey: options?.gatewayApiKey,
+	});
 
 	const sessionPath = options?.sessionPath
 		? resolve(options.sessionPath)
@@ -404,6 +283,8 @@ export async function runAgent(
 	options?: {
 		sessionPath?: string;
 		resume?: boolean;
+		searchEnabled?: boolean;
+		gatewayApiKey?: string;
 		piSessionFile?: string;
 		piSyncedBytes?: number;
 		onReady?: () => void | Promise<void>;
@@ -417,7 +298,11 @@ export async function runAgent(
 		decision: settings.decision,
 	});
 	const redact = (text: string) => redactSecrets(text, secrets);
-	await seedHome(vm, settings, files, resume);
+	await seedHome(vm, settings, files, {
+		resume,
+		searchEnabled: options?.searchEnabled,
+		gatewayApiKey: options?.gatewayApiKey,
+	});
 
 	const sessionPath = options?.sessionPath
 		? resolve(options.sessionPath)

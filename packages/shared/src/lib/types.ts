@@ -8,6 +8,9 @@ import type {
 	PageOrigin,
 	RunWorldState as PersistedRunWorldState,
 	RenderedPage,
+	SearchCacheEntry,
+	SearchCitation,
+	SearchStub,
 	SeedPage,
 	SiteBlueprint,
 	TimeJumpRecord,
@@ -27,6 +30,9 @@ export type {
 	PageOrigin,
 	PersistedRunWorldState,
 	RenderedPage,
+	SearchCacheEntry,
+	SearchCitation,
+	SearchStub,
 	SeedPage,
 	SiteBlueprint,
 	TimeJumpRecord,
@@ -96,7 +102,12 @@ export interface LiveToolItem {
 }
 
 export type WorldActivityStage =
-	'fetching' | 'routing' | 'augmenting' | 'generating' | 'mutating';
+	| 'fetching'
+	| 'routing'
+	| 'augmenting'
+	| 'generating'
+	| 'mutating'
+	| 'searching';
 
 export interface LiveWorldEvent {
 	id: string;

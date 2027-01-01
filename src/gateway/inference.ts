@@ -12,6 +12,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { createLanguageModel, providerOptionsFor } from '../llm/provider.ts';
 import type { ResolvedRoleConfig } from '../llm/types.ts';
 import { scrubSecrets } from '../logger.ts';
+import { isValidBearerToken } from './auth.ts';
 import {
 	ChatCompletionsRequestSchema,
 	convertChatMessages,
@@ -48,8 +49,9 @@ function openaiError(
 	message: string,
 	type = 'invalid_request_error',
 	param: string | null = null,
+	code: string | null = null,
 ) {
-	return c.json({ error: { message, type, param, code: null } }, status);
+	return c.json({ error: { message, type, param, code } }, status);
 }
 
 const modelNotFound = (c: Context, id: string) =>
@@ -218,6 +220,7 @@ export interface InferenceProxyConfig {
 	agent: ResolvedRoleConfig;
 	modelAlias: string;
 	inferenceUrl: string;
+	gatewayApiKey: string;
 	extraSecrets?: readonly string[];
 	now: () => Date;
 	modelCreated: number;
@@ -227,6 +230,7 @@ export function proxy({
 	agent,
 	modelAlias,
 	inferenceUrl,
+	gatewayApiKey,
 	extraSecrets = [],
 	now,
 	modelCreated,
@@ -256,8 +260,25 @@ export function proxy({
 	const app = new Hono();
 
 	app.use('*', async (c, next) => {
+		const path = c.req.path;
+		const isHealth =
+			path === '/health' ||
+			(Boolean(basePath) && path === `${basePath}/health`);
+		if (!isHealth && !isValidBearerToken(c.req.raw, gatewayApiKey)) {
+			c.header('www-authenticate', 'Bearer');
+			c.header('date', now().toUTCString());
+			return openaiError(
+				c,
+				401,
+				'Unauthorized: missing or invalid API key.',
+				'authentication_error',
+				null,
+				'invalid_api_key',
+			);
+		}
 		await next();
 		c.header('date', now().toUTCString());
+		return;
 	});
 
 	app.get('/health', (c) => c.json({ status: 'ok' }));

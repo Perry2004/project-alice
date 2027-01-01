@@ -29,7 +29,7 @@ Autonomous coding agents often run `date`, `stat`, `ls -la`, `env`, `uname`, or 
 1. **Hardware & OS Clock**: `qemu-wrapper.sh` configures QEMU's RTC to `world.now`, so `date`, kernel timestamps, and TLS checks all agree on the fictional timeline.
 2. **Filesystem & Runtime Hardening**: `normalize.sh` removes Gondolin/sandboxfs artifacts, sets `hidepid=2` on `/proc`, restricts `/init` and virtio ports, defaults the guest identity to `user` / `workstation`, and resets `atime`/`mtime` to scenario-relative eras.
 3. **Silent CA Trust**: `normalize.sh` (and `normalize-resume.sh` on resume) strips Gondolin's provisioning CA and appends the ephemeral MITM Root CA (`GTS Root R5`) into the guest's system trust bundle so `curl`, `node`, and standard TLS clients trust world-dated HTTPS certs without `--insecure` flags.
-4. **Inference Isolation**: Pi is configured via `models.json` to call `http://llm.home.arpa:8080/v1` with a dummy token and synthetic model alias; real credentials never enter the VM.
+4. **Inference Isolation**: Pi is configured via `models.json` to call `http://llm.home.arpa:8080/v1` (and the `web_search` extension calls `http://search.home.arpa/search`) with a shared per-session synthetic Bearer token and model alias; real credentials never enter the VM.
 
 ## Guest-Host Communication
 

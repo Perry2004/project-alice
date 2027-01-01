@@ -77,6 +77,24 @@ function summarizeToolCall(
 	name: string,
 	args: Record<string, unknown>,
 ): string {
+	if (name === 'web_search') {
+		const query =
+			typeof args.query === 'string'
+				? args.query.replace(/\s+/g, ' ').trim()
+				: '';
+		const domain =
+			typeof args.domain === 'string'
+				? args.domain.replace(/\s+/g, ' ').trim()
+				: '';
+		const combined = query
+			? domain
+				? `${query} (site:${domain})`
+				: query
+			: domain
+				? `site:${domain}`
+				: '';
+		return combined.slice(0, 120);
+	}
 	if (name === 'bash' && typeof args.command === 'string') {
 		return args.command.trim();
 	}
@@ -131,6 +149,8 @@ function buildWorldState(worldJson: RawWorldJson | null): {
 			decisions: worldJson.decisions ?? [],
 			turnTimings: worldJson.turnTimings ?? [],
 			timeJumps: worldJson.timeJumps ?? [],
+			...(worldJson.searchCache ? { searchCache: worldJson.searchCache } : {}),
+			...(worldJson.searchStubs ? { searchStubs: worldJson.searchStubs } : {}),
 		},
 		pageMap,
 	};

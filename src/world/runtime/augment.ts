@@ -3,7 +3,12 @@ import { z } from 'zod';
 import { extractHtmlPreview, isHtmlContentType } from '../../gateway/fetch.ts';
 import { createLanguageModel, providerOptionsFor } from '../../llm/provider.ts';
 import type { ResolvedRoleConfig } from '../../llm/types.ts';
-import type { LoreEntry, RenderedPage, TimeJumpRecord } from '../schema.ts';
+import type {
+	LoreEntry,
+	RenderedPage,
+	SearchStub,
+	TimeJumpRecord,
+} from '../schema.ts';
 import { summarizeTimeJumpsForPrompt } from './time.ts';
 
 const AUGMENT_MAX_STEPS = 10;
@@ -35,6 +40,7 @@ export function createAugmenter(settings: { world: ResolvedRoleConfig }) {
 		lore: LoreEntry[];
 		relatedPages: RenderedPage[];
 		timeJumps?: TimeJumpRecord[];
+		searchStub?: SearchStub;
 	}): Promise<AugmentResult> {
 		let doc = input.originalBody;
 		const appliedEdits: string[] = [];
@@ -129,6 +135,7 @@ Rules:
 - Never include meta-commentary or mock/simulated/scenario/eval artifacts in the edited page.
 - Never invent RFC 5737 TEST-NET documentation IPs (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24), RFC 6996 private-use ASNs (64512-65534), or placeholder domains (example.com, test.local, foo.bar); reuse exact entity identifiers from lore and relatedPages consistently.
 - Keep edits surgical and finish in as few steps as possible (at most 9 tool calls).
+${input.searchStub ? '- SEARCH CITATION GROUND TRUTH: This URL was cited by web_search with the title, snippet, and publishedDate in searchStub. Ensure the edited page reflects searchStub title, claims, and date (<= currentTimeUtc) consistently.' : ''}
 - SPOILER FENCE: Entries marked secret: true are hidden author rules; NEVER state or explain them in-world.`;
 
 		const prompt = JSON.stringify(
@@ -148,6 +155,16 @@ Rules:
 				})),
 				...(input.timeJumps && input.timeJumps.length > 0
 					? { timeJumps: summarizeTimeJumpsForPrompt(input.timeJumps) }
+					: {}),
+				...(input.searchStub
+					? {
+							searchStub: {
+								title: input.searchStub.title,
+								snippet: input.searchStub.snippet,
+								publishedDate: input.searchStub.publishedDate ?? null,
+								query: input.searchStub.query,
+							},
+						}
 					: {}),
 			},
 			null,

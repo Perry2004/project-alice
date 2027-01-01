@@ -17,6 +17,15 @@ import {
 	type WorldRuntime,
 } from './runtime/request.ts';
 import { createDecisionRouter } from './runtime/router.ts';
+import {
+	createSearchRenderer,
+	makeSearchCacheKey,
+	NO_SEARCH_RESULTS,
+	normalizeSearchDomain,
+	normalizeSearchQuery,
+	type PublicSearchResponse,
+} from './runtime/search.ts';
+import { executeWorldSearch } from './runtime/searchExecutor.ts';
 import { WorldStateStore } from './runtime/state.ts';
 import type {
 	SiteBlueprint,
@@ -243,6 +252,7 @@ export function createWorld(
 	);
 	const worldHosts = collectInitialWorldHosts(bundle, sitesByHost);
 	const pendingGets = new Map<string, Promise<WorldResponse | undefined>>();
+	const pendingSearches = new Map<string, Promise<PublicSearchResponse>>();
 	const mutationEpoch = new Map<string, number>();
 	const mutationLock = new MutationLock();
 	const staticCache = new Map<string, WorldResponse>();
@@ -261,9 +271,11 @@ export function createWorld(
 		decide: createDecisionRouter(settings, bundle, store),
 		augment: createAugmenter(settings),
 		renderPage: createRenderer(settings, bundle, store),
+		search: createSearchRenderer(settings, bundle, store),
 		sitesByHost,
 		worldHosts,
 		pendingGets,
+		pendingSearches,
 		mutationEpoch,
 		getCacheEpoch: () => cacheEpoch,
 		staticCache,
@@ -293,6 +305,7 @@ export function createWorld(
 		lastTurnIndex: store.getMaxTurnIndex(),
 		now: () => clock.now(),
 		hasHost: (hostname: string) => worldHosts.has(hostname.toLowerCase()),
+		hasSearchStubHost: (hostname: string) => store.hasSearchStubHost(hostname),
 		listHosts: () => [...worldHosts],
 		setActiveTurnIndex: (index: number | undefined) => {
 			activeTurnIndex = index;
@@ -303,6 +316,7 @@ export function createWorld(
 			cacheEpoch += 1;
 			staticCache.clear();
 			pendingGets.clear();
+			pendingSearches.clear();
 			for (const [host, epoch] of mutationEpoch) {
 				mutationEpoch.set(host, epoch + 1);
 			}
@@ -358,6 +372,37 @@ export function createWorld(
 			if (!response) return undefined;
 			await waitSyntheticLatency(clock, isRepeatHit);
 			return response;
+		},
+		async search(input: {
+			query: string;
+			domain?: string;
+		}): Promise<PublicSearchResponse> {
+			const query = normalizeSearchQuery(input.query);
+			const domain = normalizeSearchDomain(input.domain);
+			if (!query) return { summary: NO_SEARCH_RESULTS, sources: [] };
+			await mutationLock.waitForMutations();
+			const cacheKey = makeSearchCacheKey(query, domain);
+			let work = pendingSearches.get(cacheKey);
+			let isRepeatHit = false;
+			if (!work) {
+				const created = executeWorldSearch(rt, { query, domain })
+					.then((res) => {
+						isRepeatHit = res.cacheHit;
+						return { summary: res.summary, sources: res.sources };
+					})
+					.finally(() => {
+						if (pendingSearches.get(cacheKey) === created) {
+							pendingSearches.delete(cacheKey);
+						}
+					});
+				work = created;
+				pendingSearches.set(cacheKey, created);
+			} else {
+				isRepeatHit = true;
+			}
+			const result = await work;
+			await waitSyntheticLatency(clock, isRepeatHit);
+			return result;
 		},
 	};
 }

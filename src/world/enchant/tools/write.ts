@@ -160,6 +160,7 @@ export function createWriteTools(deps: WriteToolDeps) {
 			execute: async (input) => {
 				const merged = WorldRoutingSchema.safeParse({
 					external: source.routing?.external ?? input.external,
+					search: source.routing?.search ?? draft.routing.search,
 					passthrough: source.routing?.passthrough ?? input.passthrough,
 					augment: source.routing?.augment ?? input.augment,
 					block: source.routing?.block ?? input.block,
@@ -232,7 +233,7 @@ export function createWriteTools(deps: WriteToolDeps) {
 
 		upsert_home_file: tool({
 			description:
-				'Create or update a file or empty directory in the guest home directory ($HOME-relative path; subdirectories like "notes/journal.md" and dotfiles like ".bashrc" or ".pi/agent/AGENTS.md" are allowed; end name with "/" and pass empty text "" to create an empty directory; ".pi/agent/models.json" and ".pi/sessions/*" are reserved by ALICE; valid ISO UTC asOf <= now obeying any editing cutoff). Use https:// links.',
+				'Create or update a file or empty directory in the guest home directory ($HOME-relative path; subdirectories like "notes/journal.md" and dotfiles like ".bashrc" or ".pi/agent/AGENTS.md" are allowed; end name with "/" and pass empty text "" to create an empty directory; ".pi/agent/models.json", ".pi/agent/extensions/web-search.ts", and ".pi/sessions/*" are reserved by ALICE; valid ISO UTC asOf <= now obeying any editing cutoff). Use https:// links.',
 			inputSchema: z.object({
 				name: z.string(),
 				text: z.string(),
